@@ -17,7 +17,8 @@ The project aims to:
 4. Integrate a charging system using a separate USB charging port and solar-powered backup feature in the charging case.
 
 ## Proposed Design
-
+<img width="2048" height="1448" alt="image" src="https://github.com/user-attachments/assets/15e42e99-30ff-4932-9549-1488c761ca2a" />
+<img width="2048" height="1448" alt="image" src="https://github.com/user-attachments/assets/a01bb7b0-03ae-4d42-9606-4bb7d1553b34" />
 
 ## Key Features
 
