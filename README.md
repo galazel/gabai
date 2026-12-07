@@ -16,6 +16,9 @@ The project aims to:
 3. Provide audio-based descriptions and responses through the integrated speakers based on information captured by the camera.
 4. Integrate a charging system using a separate USB charging port and solar-powered backup feature in the charging case.
 
+## Proposed Design
+
+
 ## Key Features
 
 ### 1. AI-Powered Object and Obstacle Detection
