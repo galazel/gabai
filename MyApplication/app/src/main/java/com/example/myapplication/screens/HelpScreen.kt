@@ -1,49 +1,58 @@
 package com.example.myapplication.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
+
+private val faqs = listOf(
+    "How do I pair smart glasses?" to
+        "Go to Home, tap “Add person”, fill in their details, then scan the code printed on the glasses.",
+    "How do I follow a trip live?" to
+        "Open a person's profile, tap Planned trips, then choose the trip you want to follow on the map.",
+    "What should I do when I get an Emergency SOS?" to
+        "Open the alert to see the photo and location, message them, and contact local emergency services if needed.",
+    "Why does a device show Offline?" to
+        "The glasses may be switched off, out of battery, or without an internet connection."
+)
 
 @Composable
-fun HelpScreen(
-    onNavigate: (String) -> Unit
-) {
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "help", onNavigate = onNavigate)
-        },
-        containerColor = Color(0xFFF7F8F6)
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp)
+fun HelpScreen() {
+    AppScaffold(title = "Help & support") { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, bottom = Dimens.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(Dimens.ItemGap)
         ) {
-            Text(
-                text = "Help & Support",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF1B3B2B)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFFFF)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Frequently Asked Questions", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF1B3B2B))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "• How to pair smart glasses?\n• How to monitor live trip tracking?\n• What to do in case of Emergency SOS?", fontSize = 14.sp, color = Color.Gray)
+            item {
+                Text("Frequently asked questions", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+            }
+            items(faqs) { (question, answer) ->
+                var open by rememberSaveable { mutableStateOf(false) }
+                AppCard(onClick = { open = !open }, modifier = Modifier.animateContentSize()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(question, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Icon(
+                            if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (open) "Collapse" else "Expand",
+                            tint = InkSubtle
+                        )
+                    }
+                    if (open) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(answer, style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                    }
                 }
             }
         }

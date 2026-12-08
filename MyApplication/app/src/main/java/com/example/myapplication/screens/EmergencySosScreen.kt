@@ -1,112 +1,161 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ImageNotSupported
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.myapplication.R
+import coil.compose.SubcomposeAsyncImage
+import com.example.myapplication.api_service.AlertDto
+import com.example.myapplication.api_service.AlertUpdate
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.ui.*
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun EmergencySosScreen(
-    onNavigate: (String) -> Unit
+    alertId: Int,
+    onBack: () -> Unit,
+    onMessage: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // Opening the alert marks it as read on the server.
+    val loader = rememberLoader(alertId) { RetrofitClient.api.getAlert(alertId) }
+    var updating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "child_profile", onNavigate = onNavigate)
-        },
-        containerColor = Color(0xFFF7F8F6)
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(24.dp)
-        ) {
-            Text(
-                text = "Emergency SOS Activated",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF1B3B2B)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "Emergency Detected", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFFB91C1C))
-                Text(text = "CRITICAL", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFFB91C1C))
+    fun setStatus(status: String) {
+        updating = true
+        error = null
+        scope.launch {
+            try {
+                loader.set(RetrofitClient.api.updateAlert(alertId, AlertUpdate(status)))
+            } catch (e: Exception) {
+                error = friendlyError(e)
+            } finally {
+                updating = false
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Melissa Peters may need immediate assistance.",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFF1B3B2B)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Alert Details", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.Gray)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Crash image placeholder
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFE5E7EB))
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.app_logo),
-                            contentDescription = "Incident photo",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = "“The smart glasses captured an image that appears to show Melissa falling to the ground while a person nearby is holding what appears to be a firearm. This may indicate a shooting incident. Melissa's condition cannot be determined from the photograph. Immediate assistance may be required.”",
-                        fontSize = 13.sp,
-                        color = Color(0xFF374151),
-                        lineHeight = 18.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(text = "Today, 10:42 AM", fontSize = 12.sp, color = Color.Gray)
-                    Text(text = "Location: Ibo Relocation Site Chuchuh", fontSize = 12.sp, color = Color.Gray)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    AppScaffold(title = "Alert details", onBack = onBack) { padding ->
+        LoadContent(loader, Modifier.padding(padding)) { alert ->
+            AlertDetail(
+                alert = alert,
+                updating = updating,
+                error = error,
+                onAcknowledge = { setStatus("acknowledged") },
+                onResolve = { setStatus("resolved") },
+                onMessage = onMessage,
+                modifier = Modifier.fillMaxSize().padding(padding)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlertDetail(
+    alert: AlertDto,
+    updating: Boolean,
+    error: String?,
+    onAcknowledge: () -> Unit,
+    onResolve: () -> Unit,
+    onMessage: () -> Unit,
+    modifier: Modifier
+) {
+    val (statusLabel, statusTone) = alertStatus(alert.status)
+    val firstName = alert.personName.substringBefore(' ')
+    Column(
+        modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Dimens.ScreenPadding)
+    ) {
+        AppCard(containerColor = DangerContainer, borderColor = Danger.copy(alpha = 0.2f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(Icons.Default.Warning, tone = Tone.Danger, size = 40.dp, containerColor = Surface)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(alert.title, style = MaterialTheme.typography.titleMedium, color = Danger)
+                    Text(
+                        if (alert.isCritical) "${alert.personName} may need immediate assistance."
+                        else "Check on ${alert.personName} when you can.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                }
+                StatusPill(statusLabel, statusTone)
+            }
+        }
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        SectionHeader("What the glasses saw")
+        Spacer(Modifier.height(Dimens.ItemGap))
+
+        AppCard {
+            val imageUrl = RetrofitClient.absoluteUrl(alert.imageUrl)
+            if (imageUrl != null) {
+                SubcomposeAsyncImage(
+                    model = imageUrl,
+                    contentDescription = "Photo from the glasses",
+                    contentScale = ContentScale.Crop,
+                    loading = { MediaPlaceholder("Loading photo…") },
+                    error = { MediaPlaceholder("Photo unavailable", icon = Icons.Default.ImageNotSupported) },
+                    modifier = Modifier.fillMaxWidth().height(200.dp).clip(MaterialTheme.shapes.small)
+                )
+                Spacer(Modifier.height(Dimens.ItemGap))
+            }
+            Text(
+                alert.description?.takeIf { it.isNotBlank() } ?: "The glasses didn't send a description for this alert.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(Dimens.ItemGap))
+            HorizontalDivider(color = Line)
+            Spacer(Modifier.height(Dimens.ItemGap))
+            DetailLine(Icons.Default.AccessTime, formatServerTime(alert.createdAt))
+            DetailLine(Icons.Default.LocationOn, alert.locationDetected?.takeIf { it.isNotBlank() } ?: "Location not reported")
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(Dimens.ItemGap))
+            Text(error, style = MaterialTheme.typography.bodyMedium, color = Danger)
+        }
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        PrimaryButton("Message $firstName", onClick = onMessage, icon = Icons.AutoMirrored.Filled.Message)
+        when (alert.status) {
+            "active" -> {
+                Spacer(Modifier.height(Dimens.ItemGap))
+                SecondaryButton("I'm handling this", onClick = onAcknowledge, enabled = !updating, icon = Icons.Default.CheckCircle)
+            }
+            "acknowledged" -> {
+                Spacer(Modifier.height(Dimens.ItemGap))
+                SecondaryButton("Mark as resolved", onClick = onResolve, enabled = !updating, icon = Icons.Default.CheckCircle)
+            }
+        }
+        Spacer(Modifier.height(Dimens.SectionGap))
+    }
+}
+
+@Composable
+private fun DetailLine(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+        Icon(icon, contentDescription = null, tint = InkSubtle, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = InkMuted)
     }
 }

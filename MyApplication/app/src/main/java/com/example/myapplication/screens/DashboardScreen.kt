@@ -1,131 +1,135 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.myapplication.api_service.AlertDto
+import com.example.myapplication.api_service.PersonDto
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.ui.*
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import java.util.Calendar
 
+private data class Overview(val people: List<PersonDto>, val alerts: List<AlertDto>)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
-    onNavigateToChildProfile: () -> Unit,
-    onNavigate: (String) -> Unit
+    onOpenPerson: (Int) -> Unit,
+    onOpenAlerts: () -> Unit,
+    onAddPerson: () -> Unit
 ) {
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "dashboard", onNavigate = onNavigate)
-        },
-        containerColor = Color(0xFFF7F8F6)
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp)
-        ) {
-            item {
-                Text(
-                    text = "Good morning!",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1B3B2B)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Here's the safety overview of your monitored children.",
-                    fontSize = 14.sp,
-                    color = Color.Gray
-                )
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
 
-                Spacer(modifier = Modifier.height(20.dp))
+    val loader = rememberLoader {
+        coroutineScope {
+            val people = async { RetrofitClient.api.getPersons() }
+            val alerts = async { RetrofitClient.api.getAlerts() }
+            Overview(people.await(), alerts.await())
+        }
+    }
 
-                // Stats Overview Card
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    modifier = Modifier.fillMaxWidth()
+    // Keep device status and new alerts fresh while the screen is open.
+    LaunchedEffect(loader) {
+        while (true) {
+            delay(15_000)
+            loader.load(silent = true)
+        }
+    }
+
+    AppScaffold(title = greeting) { padding ->
+        LoadContent(loader, Modifier.padding(padding)) { data ->
+            PullToRefreshBox(
+                isRefreshing = loader.refreshing,
+                onRefresh = { loader.reload() },
+                modifier = Modifier.fillMaxSize().padding(padding)
+            ) {
+                val unread = data.alerts.count { !it.isRead }
+                val critical = data.alerts.count { !it.isRead && it.isCritical }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, bottom = Dimens.SectionGap),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.ItemGap)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        StatColumn(value = "2", label = "People")
-                        StatColumn(value = "2", label = "Devices Online")
-                        StatColumn(value = "2", label = "Critical Alerts")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    text = "My People",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1B3B2B)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Monitored Children list
-            items(3) { index ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .clickable(onClick = onNavigateToChildProfile)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFE5E7EB))
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
-                                Text(
-                                    text = "Melissa peters",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = Color(0xFF1B3B2B)
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Current Location",
-                                    fontSize = 12.sp,
-                                    color = Color.Gray
-                                )
-                            }
-                        }
-
+                    item {
                         Text(
-                            text = "ONLINE",
-                            color = Color(0xFF4A7C59),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            "Here's the safety overview of the people you look after.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkMuted
                         )
+                    }
+                    item {
+                        StatsCard(
+                            stats = listOf(
+                                Stat("${data.people.size}", "People"),
+                                Stat("${data.people.count { it.device?.isOnline == true }}", "Devices online"),
+                                Stat("$unread", "New alerts")
+                            )
+                        )
+                    }
+                    if (unread > 0) {
+                        item {
+                            NavRowCard(
+                                icon = Icons.Default.Warning,
+                                title = if (critical > 0) "$critical critical alert${if (critical == 1) "" else "s"}"
+                                else "$unread new alert${if (unread == 1) "" else "s"}",
+                                subtitle = "Review emergency alerts from connected glasses",
+                                onClick = onOpenAlerts,
+                                tone = if (critical > 0) Tone.Danger else Tone.Warning
+                            )
+                        }
+                    } else if (data.alerts.isNotEmpty()) {
+                        item {
+                            NavRowCard(
+                                icon = Icons.Default.Warning,
+                                title = "Alert history",
+                                subtitle = "No new alerts. See past alerts.",
+                                onClick = onOpenAlerts,
+                                tone = Tone.Neutral
+                            )
+                        }
+                    }
+                    item {
+                        SectionHeader(
+                            "My people",
+                            modifier = Modifier.padding(top = Dimens.ItemGap),
+                            actionLabel = if (data.people.isEmpty()) null else "Add",
+                            onAction = onAddPerson
+                        )
+                    }
+                    if (data.people.isEmpty()) {
+                        item {
+                            EmptyState(
+                                icon = Icons.Default.FamilyRestroom,
+                                title = "No one added yet",
+                                message = "Add the person who wears the GABAI glasses to start monitoring them.",
+                                actionLabel = "Add a child",
+                                onAction = onAddPerson
+                            )
+                        }
+                    }
+                    items(data.people, key = { it.id }) { person ->
+                        PersonCard(person, onClick = { onOpenPerson(person.id) })
                     }
                 }
             }
@@ -133,11 +137,39 @@ fun DashboardScreen(
     }
 }
 
+/** What to show under a person's name: active trip, last place, or pairing state. */
+internal fun PersonDto.statusLine(): String {
+    val where = activeTrip?.let { "On trip: ${it.title}" }
+        ?: device?.lastLocation?.takeIf { it.isNotBlank() }
+        ?: if (device == null) "Glasses not paired" else "Last seen ${formatAgo(device.lastSeenAt)}"
+    return "$relationship · $where"
+}
+
+/** One row in a list of monitored people (Home and Search). */
 @Composable
-fun StatColumn(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color(0xFF1B3B2B))
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = label, fontSize = 12.sp, color = Color.Gray)
+internal fun PersonCard(person: PersonDto, onClick: () -> Unit) {
+    AppCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PersonAvatar(person.fullName)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(person.fullName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(
+                    person.statusLine(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkMuted,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            when {
+                person.unreadAlerts > 0 -> StatusPill("${person.unreadAlerts} alert${if (person.unreadAlerts == 1) "" else "s"}", Tone.Danger)
+                person.device == null -> StatusPill("No device", Tone.Neutral)
+                person.device.isOnline -> StatusPill("Online", Tone.Success)
+                else -> StatusPill("Offline", Tone.Neutral)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkSubtle)
+        }
     }
 }

@@ -2,117 +2,118 @@ package com.example.myapplication.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.myapplication.navigation.Routes
+import com.example.myapplication.ui.theme.*
 
+/** The tabs in the bottom bar. Only these routes show the bar. */
+enum class TopLevelDestination(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    Home(Routes.HOME, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+    Search(Routes.SEARCH, "Search", Icons.Filled.Search, Icons.Outlined.Search),
+    Profile(Routes.PROFILE, "Profile", Icons.Filled.Person, Icons.Outlined.Person),
+    Help(Routes.HELP, "Help", Icons.Filled.Schedule, Icons.Outlined.Schedule);
+
+    companion object {
+        val routes: Set<String> = entries.map { it.route }.toSet()
+    }
+}
+
+/**
+ * Matches the Figma design: Home · Search · (+) · Profile · Help, with a large round
+ * add button raised above the top edge of the bar.
+ */
 @Composable
 fun BottomNavBar(
-    currentRoute: String,
-    onNavigate: (String) -> Unit
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+    onAdd: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(72.dp),
-        color = Color.White,
-        shadowElevation = 8.dp
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
+    Box(Modifier.fillMaxWidth()) {
+        Surface(color = Surface, shadowElevation = 12.dp, modifier = Modifier.padding(top = RaiseBy)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(76.dp)
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Home
-                BottomNavIcon(
-                    icon = Icons.Default.Home,
-                    label = "Home",
-                    isSelected = currentRoute == "dashboard",
-                    onClick = { onNavigate("dashboard") }
-                )
-
-                // Search
-                BottomNavIcon(
-                    icon = Icons.Default.Search,
-                    label = "Search",
-                    isSelected = currentRoute == "search",
-                    onClick = { onNavigate("search") }
-                )
-
-                // Center Plus Button
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3B82F6))
-                        .clickable { onNavigate("add_person") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                // Profile -> Account Owner Edit Profile
-                BottomNavIcon(
-                    icon = Icons.Default.Person,
-                    label = "Profile",
-                    isSelected = currentRoute == "edit_profile",
-                    onClick = { onNavigate("edit_profile") }
-                )
-
-                // Help
-                BottomNavIcon(
-                    icon = Icons.Default.Help,
-                    label = "Help",
-                    isSelected = currentRoute == "help",
-                    onClick = { onNavigate("help") }
-                )
+                NavTab(TopLevelDestination.Home, currentRoute, onNavigate)
+                NavTab(TopLevelDestination.Search, currentRoute, onNavigate)
+                Spacer(Modifier.weight(1f)) // room for the raised + button
+                NavTab(TopLevelDestination.Profile, currentRoute, onNavigate)
+                NavTab(TopLevelDestination.Help, currentRoute, onNavigate)
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(AddButtonSize)
+                .shadow(10.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Brand)
+                .clickable(role = Role.Button, onClickLabel = "Add person", onClick = onAdd),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add person", tint = Surface, modifier = Modifier.size(36.dp))
         }
     }
 }
 
+private val AddButtonSize = 68.dp
+private val RaiseBy = 22.dp // how far the + button sticks up above the bar
+
 @Composable
-fun BottomNavIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
+private fun RowScope.NavTab(dest: TopLevelDestination, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val selected = currentRoute == dest.route
+    val tint = if (selected) Brand else InkSubtle
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 32.dp),
+                role = Role.Tab
+            ) { if (!selected) onNavigate(dest.route) }
     ) {
         Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (isSelected) Color(0xFF3B82F6) else Color.Gray,
-            modifier = Modifier.size(24.dp)
+            if (selected) dest.selectedIcon else dest.unselectedIcon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(28.dp)
         )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            color = if (isSelected) Color(0xFF3B82F6) else Color.Gray
-        )
+        Spacer(Modifier.height(4.dp))
+        Text(dest.label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

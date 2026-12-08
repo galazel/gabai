@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
@@ -6,14 +7,23 @@ from sqlalchemy import inspect, text
 from app import auth
 from app.database import engine, Base, get_db
 from app.models import User
+from app.routers import alerts, conversations, devices, persons, trips, users
 
-# Automatically create the 'users' table in PostgreSQL
+# Create any missing tables (users, persons, user_persons, person_devices, planned_trips,
+# emergency_alerts, conversations, messages). Existing tables and data are left alone.
 Base.metadata.create_all(bind=engine)
 if "phone" not in {column["name"] for column in inspect(engine).get_columns("users")}:
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR"))
 
-app = FastAPI()
+app = FastAPI(title="GABAI API")
+
+for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router):
+    app.include_router(r)
+
+# Photos sent by the glasses with an alert are stored here and served at /uploads/...
+devices.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=devices.UPLOAD_DIR), name="uploads")
 
 # Request Schemas
 class RegisterRequest(BaseModel):
@@ -76,14 +86,6 @@ def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
 
     token = auth.create_access_token(user.email)
     return {"access_token": token, "email": user.email, "name": user.name}
-
-# Protected Route Example
-@app.get("/api/user/profile")
-def get_profile(email: str = Depends(auth.get_current_user_email), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == email).first()
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    return {"id": user.id, "email": user.email, "name": user.name, "phone": user.phone, "provider": user.auth_provider}
 
 @app.get("/")
 def sample():

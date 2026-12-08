@@ -1,258 +1,199 @@
 package com.example.myapplication.screens
 
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.example.myapplication.R
+import com.example.myapplication.api_service.ProfileUpdate
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.api_service.SessionManager
+import com.example.myapplication.api_service.UserProfile
+import com.example.myapplication.ui.*
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
+import kotlinx.coroutines.launch
 
+/** The signed-in parent's own account (Profile tab). */
 @Composable
-fun EditProfileScreen(
-    onSave: () -> Unit = {},
-    onNavigate: (String) -> Unit
-) {
-    val context = LocalContext.current
-    var profileImageUri by remember { mutableStateOf<Uri?>(null) }
+fun EditProfileScreen(onSignOut: () -> Unit) {
+    val loader = rememberLoader { RetrofitClient.api.getProfile() }
+    var confirmSignOut by remember { mutableStateOf(false) }
 
-    var name by remember { mutableStateOf("Melissa Peters") }
-    var email by remember { mutableStateOf("melpeters@gmail.com") }
-    var password by remember { mutableStateOf("************") }
-    var phone by remember { mutableStateOf("************") }
-
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            profileImageUri = uri
+    AppScaffold(title = "My profile") { padding ->
+        LoadContent(loader, Modifier.padding(padding)) { profile ->
+            ProfileForm(
+                profile = profile,
+                onSaved = { loader.set(it) },
+                onSignOut = { confirmSignOut = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
+            )
         }
     }
 
-    val scrollState = rememberScrollState()
+    if (confirmSignOut) {
+        AppDialog(
+            title = "Sign out?",
+            description = "You'll stop receiving alerts on this phone until you sign in again.",
+            icon = Icons.AutoMirrored.Filled.Logout,
+            onDismiss = { confirmSignOut = false },
+            confirmText = "Sign out",
+            onConfirm = {
+                confirmSignOut = false
+                onSignOut()
+            },
+            destructive = true
+        )
+    }
+}
 
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "edit_profile", onNavigate = onNavigate)
-        },
-        containerColor = Color.White
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
+@Composable
+private fun ProfileForm(
+    profile: UserProfile,
+    onSaved: (UserProfile) -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    // Google accounts sign in through Google, so email and password are managed there.
+    val isGoogle = profile.provider.equals("google", ignoreCase = true)
 
-            // Title
-            Text(
-                text = "Edit Profile",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF101828)
-            )
+    var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
+    var email by rememberSaveable(profile.id) { mutableStateOf(profile.email) }
+    var newPassword by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-            Spacer(modifier = Modifier.height(24.dp))
+    fun nameError() = Validators.name(name)
+    fun emailError() = if (isGoogle) null else Validators.email(email)
+    fun passwordError() = if (isGoogle) null else Validators.optionalNewPassword(newPassword)
+    fun confirmError() = if (newPassword.isEmpty()) null else Validators.confirmPassword(newPassword, confirmPassword)
 
-            // Avatar with Camera Badge
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .clickable { imagePickerLauncher.launch("image/*") },
-                contentAlignment = Alignment.Center
-            ) {
-                // Circular profile image
-                Box(
-                    modifier = Modifier
-                        .size(116.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFE5E7EB)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = profileImageUri ?: R.drawable.setup_account,
-                        contentDescription = "Profile picture",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                }
+    val changed = name.trim() != profile.name || (!isGoogle && email.trim() != profile.email) || newPassword.isNotEmpty()
 
-                // Camera Badge at Bottom End
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = (-4).dp, y = (-4).dp)
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1F295B))
-                        .border(2.dp, Color.White, CircleShape)
-                        .clickable { imagePickerLauncher.launch("image/*") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoCamera,
-                        contentDescription = "Change photo",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+    fun save() {
+        submitted = true
+        focusManager.clearFocus()
+        if (listOf(nameError(), emailError(), passwordError(), confirmError()).any { it != null } || saving) return
+        val body = ProfileUpdate(
+            name = name.trim().takeIf { it != profile.name },
+            email = email.trim().takeIf { !isGoogle && it != profile.email },
+            newPassword = newPassword.takeIf { !isGoogle && it.isNotEmpty() }
+        )
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                val res = RetrofitClient.api.updateProfile(body)
+                // The token is tied to the email, so the server sends a fresh one.
+                SessionManager.saveSession(context, res.accessToken, res.email, res.name)
+                onSaved(UserProfile(res.id, res.email, res.name, res.phone, res.provider))
+                newPassword = ""
+                confirmPassword = ""
+                submitted = false
+                Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                error = friendlyError(e)
+            } finally {
+                saving = false
             }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Form Fields
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start
-            ) {
-                // Name
-                Text(
-                    text = "Name",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF101828)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF1F295B),
-                        unfocusedBorderColor = Color(0xFFE5E7EB),
-                        focusedContainerColor = Color(0xFFFAFAFA),
-                        unfocusedContainerColor = Color(0xFFFAFAFA)
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Email
-                Text(
-                    text = "Email",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF101828)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF1F295B),
-                        unfocusedBorderColor = Color(0xFFE5E7EB),
-                        focusedContainerColor = Color(0xFFFAFAFA),
-                        unfocusedContainerColor = Color(0xFFFAFAFA)
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Password
-                Text(
-                    text = "Password",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF101828)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF1F295B),
-                        unfocusedBorderColor = Color(0xFFE5E7EB),
-                        focusedContainerColor = Color(0xFFFAFAFA),
-                        unfocusedContainerColor = Color(0xFFFAFAFA)
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Phone
-                Text(
-                    text = "Phone",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF101828)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF1F295B),
-                        unfocusedBorderColor = Color(0xFFE5E7EB),
-                        focusedContainerColor = Color(0xFFFAFAFA),
-                        unfocusedContainerColor = Color(0xFFFAFAFA)
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(36.dp))
-
-            // Save Changes Button (Dark Navy)
-            Button(
-                onClick = {
-                    Toast.makeText(context, "Profile updated successfully!", Toast.LENGTH_SHORT).show()
-                    onSave()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F295B)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .width(220.dp)
-                    .height(48.dp)
-            ) {
-                Text(
-                    text = "Save changes",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    Column(
+        modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Dimens.ScreenPadding)
+    ) {
+        PersonAvatar(name.ifBlank { profile.name }, size = 112.dp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (isGoogle) "Signed in with Google" else "Signed in with email",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkMuted,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+        )
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        SectionHeader("Account details")
+        Spacer(Modifier.height(Dimens.ItemGap))
+
+        FormField(
+            label = "Full name",
+            value = name,
+            onValueChange = { name = it },
+            error = nameError().takeIf { submitted },
+            capitalization = KeyboardCapitalization.Words
+        )
+        Spacer(Modifier.height(Dimens.FieldGap))
+        FormField(
+            label = "Email",
+            value = email,
+            onValueChange = { email = it },
+            error = emailError().takeIf { submitted },
+            keyboardType = KeyboardType.Email,
+            enabled = !isGoogle,
+            supportingText = if (isGoogle) "Managed by your Google account" else null
+        )
+
+        if (!isGoogle) {
+            Spacer(Modifier.height(Dimens.SectionGap))
+            SectionHeader("Change password")
+            Spacer(Modifier.height(Dimens.ItemGap))
+
+            FormField(
+                label = "New password",
+                value = newPassword,
+                onValueChange = { newPassword = it },
+                placeholder = "Leave blank to keep current",
+                error = passwordError().takeIf { submitted },
+                isPassword = true
+            )
+            if (newPassword.isNotEmpty()) {
+                Spacer(Modifier.height(Dimens.FieldGap))
+                FormField(
+                    label = "Confirm new password",
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    error = confirmError().takeIf { submitted || confirmPassword.isNotEmpty() },
+                    isPassword = true
+                )
+            }
+        }
+
+        if (error != null) {
+            Spacer(Modifier.height(Dimens.FieldGap))
+            Text(error!!, style = MaterialTheme.typography.bodyMedium, color = Danger)
+        }
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        PrimaryButton("Save changes", onClick = ::save, enabled = changed, loading = saving)
+        Spacer(Modifier.height(Dimens.ItemGap))
+        SecondaryButton(
+            "Sign out",
+            onClick = onSignOut,
+            icon = Icons.AutoMirrored.Filled.Logout,
+            contentColor = Danger
+        )
+        Spacer(Modifier.height(Dimens.SectionGap))
     }
 }

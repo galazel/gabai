@@ -1,120 +1,177 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.api_service.TripDto
+import com.example.myapplication.api_service.TripUpdate
+import com.example.myapplication.ui.*
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun TripTrackingScreen(
-    onNavigate: (String) -> Unit
+    tripId: Int,
+    onBack: () -> Unit,
+    onMessage: () -> Unit
 ) {
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "child_profile", onNavigate = onNavigate)
+    val scope = rememberCoroutineScope()
+    val loader = rememberLoader(tripId) { RetrofitClient.api.getTrip(tripId) }
+    var updating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmCancel by remember { mutableStateOf(false) }
+
+    // The glasses report progress; poll while the trip is still running.
+    LaunchedEffect(loader) {
+        while (true) {
+            delay(5_000)
+            val status = loader.data?.status
+            if (status == "completed" || status == "cancelled") break
+            loader.load(silent = true)
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(Color(0xFFE5E7EB)),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            // Map background placeholder
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFFD1D5DB)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "Live Map Route Tracking View", color = Color(0xFF4B5563), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+
+    fun setStatus(status: String) {
+        updating = true
+        error = null
+        scope.launch {
+            try {
+                loader.set(RetrofitClient.api.updateTrip(tripId, TripUpdate(status = status)))
+            } catch (e: Exception) {
+                error = friendlyError(e)
+            } finally {
+                updating = false
+                confirmCancel = false
             }
+        }
+    }
 
-            // Bottom Tracking Info Card
-            Card(
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "30:56",
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B3B2B)
-                            )
-                            Text(
-                                text = "Estimated Time",
-                                fontSize = 13.sp,
-                                color = Color.Gray
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Your child is on the way.",
-                                fontSize = 12.sp,
-                                color = Color(0xFF4A7C59),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+    AppScaffold(title = loader.data?.title ?: "Trip", onBack = onBack) { padding ->
+        LoadContent(loader, Modifier.padding(padding)) { trip ->
+            TripContent(
+                trip = trip,
+                updating = updating,
+                error = error,
+                onStart = { setStatus("in_progress") },
+                onComplete = { setStatus("completed") },
+                onCancel = { confirmCancel = true },
+                onMessage = onMessage,
+                modifier = Modifier.fillMaxSize().padding(padding)
+            )
+        }
+    }
 
-                        // Circular progress indicator placeholder
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(32.dp))
-                                .background(Color(0xFFE5E7EB)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                progress = { 0.7f },
-                                modifier = Modifier.size(48.dp),
-                                color = Color(0xFF4A7C59),
-                                trackColor = Color.LightGray,
-                            )
-                        }
-                    }
+    if (confirmCancel) {
+        AppDialog(
+            title = "Cancel this trip?",
+            description = "Tracking stops and the trip is marked as cancelled.",
+            icon = Icons.Default.Cancel,
+            confirmText = "Cancel trip",
+            dismissText = "Keep",
+            destructive = true,
+            confirmLoading = updating,
+            onDismiss = { if (!updating) confirmCancel = false },
+            onConfirm = { setStatus("cancelled") }
+        )
+    }
+}
 
-                    Spacer(modifier = Modifier.height(20.dp))
+@Composable
+private fun TripContent(
+    trip: TripDto,
+    updating: Boolean,
+    error: String?,
+    onStart: () -> Unit,
+    onComplete: () -> Unit,
+    onCancel: () -> Unit,
+    onMessage: () -> Unit,
+    modifier: Modifier
+) {
+    val (label, tone) = tripStatus(trip.status)
+    val active = trip.status == "scheduled" || trip.status == "in_progress"
+    Column(
+        modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Dimens.ScreenPadding)
+    ) {
+        MediaPlaceholder(
+            "Map preview",
+            icon = Icons.Default.Map,
+            modifier = Modifier.fillMaxWidth().height(200.dp)
+        )
+        Spacer(Modifier.height(Dimens.ItemGap))
 
-                    Button(
-                        onClick = { /* Call child */ },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B3B2B)),
-                        shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                    ) {
-                        Text(
-                            text = "Call",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    StatusPill(label, tone)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        when {
+                            trip.status == "in_progress" && trip.etaMinutes != null -> "${trip.etaMinutes} min"
+                            trip.status == "completed" -> "Arrived"
+                            else -> "–"
+                        },
+                        style = MaterialTheme.typography.displaySmall
+                    )
+                    Text("Estimated time left", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                }
+                Box(contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { trip.progress / 100f },
+                        modifier = Modifier.size(72.dp),
+                        color = Brand,
+                        trackColor = BrandSoft,
+                        strokeWidth = 8.dp
+                    )
+                    Text("${trip.progress}%", style = MaterialTheme.typography.titleSmall)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = InkSubtle, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("${trip.personName} → ${trip.location}", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(trip.progressLine(), style = MaterialTheme.typography.bodySmall, color = Brand)
+            if (!trip.description.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(trip.description, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = Danger)
+            }
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton("Message", onClick = onMessage, icon = Icons.AutoMirrored.Filled.Message)
+            if (active) {
+                Spacer(Modifier.height(Dimens.ItemGap))
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.ItemGap)) {
+                    SecondaryButton("Cancel", onClick = onCancel, enabled = !updating, contentColor = Danger, modifier = Modifier.weight(1f))
+                    if (trip.status == "scheduled") {
+                        SecondaryButton("Start", onClick = onStart, enabled = !updating, icon = Icons.Default.PlayArrow, modifier = Modifier.weight(1f))
+                    } else {
+                        SecondaryButton("Arrived", onClick = onComplete, enabled = !updating, icon = Icons.Default.CheckCircle, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
+        Spacer(Modifier.height(Dimens.ScreenPadding))
     }
 }

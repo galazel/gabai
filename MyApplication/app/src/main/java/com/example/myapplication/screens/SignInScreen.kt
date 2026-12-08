@@ -1,297 +1,194 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.Image
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
+import com.example.myapplication.api_service.AuthResponse
 import com.example.myapplication.api_service.LoginRequest
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.api_service.loginWithGoogle
+import com.example.myapplication.ui.Validators
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
 fun SignInScreen(
-    onSignInSuccess: () -> Unit,
-    onNavigateToSignUp: () -> Unit,
-    onForgotPassword: () -> Unit = {}
+    onSignInSuccess: (AuthResponse) -> Unit,
+    onNavigateToSignUp: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var rememberMe by remember { mutableStateOf(false) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    // Errors are only shown after the first submit attempt, then update live as the user types.
+    var submitted by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
-    val scrollState = rememberScrollState()
+    val emailError = Validators.email(email).takeIf { submitted }
+    val passwordError = Validators.loginPassword(password).takeIf { submitted }
 
-    val curvedBottomShape = GenericShape { size, _ ->
-        moveTo(0f, 0f)
-        lineTo(0f, size.height - 40f)
-        quadraticTo(
-            size.width / 2f, size.height + 40f,
-            size.width, size.height - 40f
-        )
-        lineTo(size.width, 0f)
-        close()
+    fun submit() {
+        submitted = true
+        focusManager.clearFocus()
+        if (Validators.email(email) != null || Validators.loginPassword(password) != null) return
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                onSignInSuccess(RetrofitClient.api.login(LoginRequest(email.trim(), password)))
+            } catch (e: Exception) {
+                Log.e("AUTH_ERROR", "Login failed", e)
+                error = friendlyAuthError(e)
+            } finally {
+                loading = false
+            }
+        }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFF7F8F6))
-    ) {
+    Box(Modifier.fillMaxSize().background(Canvas)) {
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.SpaceBetween
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
         ) {
-            Column {
-                // Top Header with Green gradient and curved bottom
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(curvedBottomShape)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF1B3B2B),
-                                    Color(0xFF386641),
-                                    Color(0xFF4A7C59)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
+            AuthHeader()
+
+            Column(Modifier.padding(horizontal = Dimens.ScreenPadding)) {
+                Spacer(Modifier.height(8.dp))
+                Text("Welcome back", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(4.dp))
+                Text("Sign in to keep an eye on your loved ones.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                Spacer(Modifier.height(Dimens.SectionGap))
+
+                FormField(
+                    label = "Email",
+                    value = email,
+                    onValueChange = { email = it; error = null },
+                    placeholder = "you@email.com",
+                    error = emailError,
+                    keyboardType = KeyboardType.Email
+                )
+                Spacer(Modifier.height(Dimens.FieldGap))
+                FormField(
+                    label = "Password",
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    placeholder = "Your password",
+                    error = passwordError,
+                    isPassword = true,
+                    imeAction = ImeAction.Done,
+                    keyboardActions = KeyboardActions(onDone = { submit() })
+                )
+
+                TextButton(
+                    onClick = { Toast.makeText(context, "Password reset isn't available yet", Toast.LENGTH_SHORT).show() },
+                    modifier = Modifier.align(Alignment.End)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.app_logo),
-                        contentDescription = "App Logo",
-                        modifier = Modifier
-                            .size(110.dp)
-                            .padding(bottom = 16.dp),
-                        contentScale = ContentScale.Fit
-                    )
+                    Text("Forgot password?", style = MaterialTheme.typography.labelMedium, color = Brand)
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                error?.let { FormErrorBanner(it) }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                ) {
-                    Text(
-                        text = "Sign in",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B3B2B)
-                    )
+                Spacer(Modifier.height(Dimens.ItemGap))
+                PrimaryButton("Sign in", onClick = ::submit, loading = loading)
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                OrDivider()
 
-                    // Email field
-                    Text(
-                        text = "Email",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF555555)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        placeholder = { Text("demo@email.com", color = Color.Gray) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF4A7C59),
-                            unfocusedBorderColor = Color(0xFFD0D7D3),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Password field
-                    Text(
-                        text = "Password",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF555555)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = { Text("********", color = Color.Gray) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF4A7C59),
-                            unfocusedBorderColor = Color(0xFFD0D7D3),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Remember Me & Forgot Password row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = rememberMe,
-                                onCheckedChange = { rememberMe = it },
-                                colors = CheckboxDefaults.colors(checkedColor = Color(0xFF4A7C59))
-                            )
-                            Text(
-                                text = "Remember Me",
-                                fontSize = 13.sp,
-                                color = Color(0xFF555555)
-                            )
-                        }
-
-                        TextButton(onClick = onForgotPassword) {
-                            Text(
-                                text = "Forgot Password?",
-                                fontSize = 13.sp,
-                                color = Color(0xFFD9534F),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Bottom CTA and Footer
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (email.isBlank() || password.isBlank()) {
-                            error = "Enter your email and password"
-                        } else {
-                            loading = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    RetrofitClient.api.login(LoginRequest(email.trim(), password))
-                                    onSignInSuccess()
-                                } catch (e: Exception) {
-                                    error = "Sign in failed. Check your details and connection."
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                        }
-                    },
+                SecondaryButton(
+                    text = "Continue with Google",
+                    iconPainter = painterResource(R.drawable.google_g),
                     enabled = !loading,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59)),
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                ) {
-                    Text(
-                        text = "Sign in",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("or", color = Color.Gray)
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                OutlinedButton(
                     onClick = {
                         loading = true
                         error = null
                         scope.launch {
                             try {
-                                if (loginWithGoogle(context) != null) {
-                                    onSignInSuccess()
-                                } else {
-                                    error = "Google sign in failed. Please try again."
-                                }
+                                val result = loginWithGoogle(context)
+                                if (result != null) onSignInSuccess(result)
+                                else error = "Google sign-in was cancelled or failed. Please try again."
+                            } catch (e: Exception) {
+                                Log.e("AUTH_ERROR", "Google Login Exception", e)
+                                error = friendlyAuthError(e)
                             } finally {
                                 loading = false
                             }
                         }
-                    },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Icon(painterResource(R.drawable.google_g), contentDescription = null, tint = Color.Unspecified)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Continue with Google")
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Don't have an account? ",
-                        color = Color.Gray,
-                        fontSize = 14.sp
-                    )
-                    TextButton(onClick = onNavigateToSignUp) {
-                        Text(
-                            text = "Sign up",
-                            color = Color(0xFF4A7C59),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
-                }
+                )
+
+                AuthSwitchRow(prompt = "Don't have an account?", action = "Sign up", onClick = onNavigateToSignUp)
             }
+        }
+
+        if (loading) LoadingOverlay("Signing you in…")
+    }
+}
+
+// ---- Pieces shared by Sign in / Sign up ---------------------------------------------------
+
+@Composable
+internal fun OrDivider() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = Dimens.FieldGap)
+    ) {
+        HorizontalDivider(Modifier.weight(1f), color = Line)
+        Text("or", style = MaterialTheme.typography.bodySmall, color = InkSubtle, modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(Modifier.weight(1f), color = Line)
+    }
+}
+
+@Composable
+internal fun AuthSwitchRow(prompt: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = Dimens.FieldGap),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(prompt, style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+        TextButton(onClick = onClick) {
+            Text(action, style = MaterialTheme.typography.titleSmall, color = Brand)
         }
     }
 }
+
+@Composable
+internal fun FormErrorBanner(message: String) {
+    Text(
+        message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Danger,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp)
+            .background(DangerContainer, MaterialTheme.shapes.small)
+            .padding(12.dp)
+    )
+}
+
+/** Auth errors use the server's own message ("Invalid email or password", "Email already registered"). */
+@Suppress("UNUSED_PARAMETER")
+internal fun friendlyAuthError(e: Exception, signUp: Boolean = false): String =
+    com.example.myapplication.ui.friendlyError(e)

@@ -1,476 +1,173 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.BorderStroke
+import android.util.Log
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.myapplication.data.CountryCode
 import com.example.myapplication.R
-import com.example.myapplication.data.getAllCountryCodes
+import com.example.myapplication.api_service.AuthResponse
 import com.example.myapplication.api_service.RegisterRequest
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.api_service.loginWithGoogle
+import com.example.myapplication.ui.Validators
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
 fun SetupAccount(
-    onSignUpSuccess: () -> Unit,
+    onSignUpSuccess: (AuthResponse) -> Unit,
     onNavigateToSignIn: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
-    val scrollState = rememberScrollState()
+    fun nameError() = Validators.name(name, "Full name")
+    fun emailError() = Validators.email(email)
+    fun passwordError() = Validators.newPassword(password)
+    fun confirmError() = Validators.confirmPassword(password, confirmPassword)
 
-    val curvedBottomShape = GenericShape { size, _ ->
-        moveTo(0f, 0f)
-        lineTo(0f, size.height - 40f)
-        quadraticTo(
-            size.width / 2f, size.height + 40f,
-            size.width, size.height - 40f
-        )
-        lineTo(size.width, 0f)
-        close()
+    fun submit() {
+        submitted = true
+        focusManager.clearFocus()
+        val invalid = listOf(nameError(), emailError(), passwordError(), confirmError()).any { it != null }
+        if (invalid) return
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val auth = RetrofitClient.api.register(
+                    RegisterRequest(
+                        name = name.trim(),
+                        email = email.trim(),
+                        password = password
+                    )
+                )
+                onSignUpSuccess(auth)
+            } catch (e: Exception) {
+                Log.e("AUTH_ERROR", "Register failed", e)
+                error = friendlyAuthError(e, signUp = true)
+            } finally {
+                loading = false
+            }
+        }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFF7F8F6))
-    ) {
+    Box(Modifier.fillMaxSize().background(Canvas)) {
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.SpaceBetween
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
         ) {
-            Column {
-                // Top Header with Green gradient and curved bottom
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(curvedBottomShape)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF1B3B2B),
-                                    Color(0xFF386641),
-                                    Color(0xFF4A7C59)
-                                )
-                            )
-                        )
-                )
+            AuthHeader()
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                ) {
-                    Text(
-                        text = "Sign up",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B3B2B)
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Email field
-                    Text(
-                        text = "Email",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF555555)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        placeholder = { Text("janedoe@email.com", color = Color.Gray) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF4A7C59),
-                            unfocusedBorderColor = Color(0xFFD0D7D3),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Mobile Number field with searchable country picker
-                    PhoneInputField(
-                        value = phone,
-                        onValueChange = { phone = it }
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Password field
-                    Text(
-                        text = "Password",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF555555)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        placeholder = { Text("********", color = Color.Gray) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF4A7C59),
-                            unfocusedBorderColor = Color(0xFFD0D7D3),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Confirm Password field
-                    Text(
-                        text = "Confirm Password",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF555555)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it },
-                        placeholder = { Text("********", color = Color.Gray) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF4A7C59),
-                            unfocusedBorderColor = Color(0xFFD0D7D3),
-                            focusedContainerColor = Color.White,
-                            unfocusedContainerColor = Color.White
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Bottom CTA and Footer
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-            ) {
-                Button(
-                    onClick = {
-                        if (email.isBlank() || phone.isBlank() || password.isBlank()) {
-                            error = "Enter your email, mobile number and password"
-                        } else if (password != confirmPassword) {
-                            error = "Passwords do not match"
-                        } else {
-                            loading = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    RetrofitClient.api.register(RegisterRequest(email.trim(), email.trim(), password, phone.trim()))
-                                    onSignUpSuccess()
-                                } catch (e: Exception) {
-                                    error = "Sign up failed. Check your details and connection."
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = !loading,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59)),
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                ) {
-                    Text(
-                        text = "Sign up",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("or", color = Color.Gray)
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                OutlinedButton(
-                    onClick = {
-                            loading = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    if (loginWithGoogle(context) != null) {
-                                        onSignUpSuccess()
-                                    } else {
-                                        error = "Google sign up failed. Please try again."
-                                    }
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                    },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) {
-                    Icon(painterResource(R.drawable.google_g), contentDescription = null, tint = Color.Unspecified)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Continue with Google")
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Already have an account? ",
-                        color = Color.Gray,
-                        fontSize = 14.sp
-                    )
-                    TextButton(onClick = onNavigateToSignIn) {
-                        Text(
-                            text = "Sign in",
-                            color = Color(0xFF4A7C59),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PhoneInputField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val allCountries = remember { getAllCountryCodes() }
-    var selectedCountry by remember { mutableStateOf(allCountries.firstOrNull { it.iso == "PH" } ?: allCountries.first()) }
-    var showDialog by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    val filteredCountries = remember(searchQuery) {
-        if (searchQuery.isBlank()) {
-            allCountries
-        } else {
-            allCountries.filter {
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                it.dialCode.contains(searchQuery, ignoreCase = true) ||
-                it.iso.contains(searchQuery, ignoreCase = true)
-            }
-        }
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = "Mobile Number",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color(0xFF555555)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        OutlinedCard(
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.outlinedCardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Country selector dropdown trigger
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { showDialog = true }
-                ) {
-                    Text(text = selectedCountry.flag, fontSize = 20.sp)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = selectedCountry.dialCode,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = Color(0xFF18334A)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "Select country",
-                        tint = Color.Gray,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-                VerticalDivider(
-                    modifier = Modifier.height(24.dp),
-                    color = Color(0xFFE2E8F0)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Box(modifier = Modifier.weight(1f)) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        textStyle = LocalTextStyle.current.copy(
-                            fontSize = 16.sp,
-                            color = Color(0xFF18334A)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { innerTextField ->
-                        if (value.isEmpty()) {
-                            Text(
-                                text = "917 123 4567",
-                                color = Color.Gray,
-                                fontSize = 16.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                }
-            }
-        }
-    }
-
-    if (showDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showDialog = false
-                searchQuery = ""
-            },
-            title = {
+            Column(Modifier.padding(horizontal = Dimens.ScreenPadding)) {
+                Spacer(Modifier.height(8.dp))
+                Text("Create your account", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Select Country",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = Color(0xFF18334A)
+                    "It takes a minute. You'll add a loved one next.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted
                 )
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Type country or code (e.g. 63, US)...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                Spacer(Modifier.height(Dimens.SectionGap))
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                FormField(
+                    label = "Full name",
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    placeholder = "Juan Dela Cruz",
+                    error = nameError().takeIf { submitted },
+                    capitalization = KeyboardCapitalization.Words
+                )
+                Spacer(Modifier.height(Dimens.FieldGap))
+                FormField(
+                    label = "Email",
+                    value = email,
+                    onValueChange = { email = it; error = null },
+                    placeholder = "you@email.com",
+                    error = emailError().takeIf { submitted },
+                    keyboardType = KeyboardType.Email
+                )
+                Spacer(Modifier.height(Dimens.FieldGap))
+                FormField(
+                    label = "Password",
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    placeholder = "At least ${Validators.MIN_PASSWORD_LENGTH} characters",
+                    error = passwordError().takeIf { submitted },
+                    supportingText = "Use ${Validators.MIN_PASSWORD_LENGTH}+ characters with a letter and a number",
+                    isPassword = true
+                )
+                Spacer(Modifier.height(Dimens.FieldGap))
+                FormField(
+                    label = "Confirm password",
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; error = null },
+                    placeholder = "Re-enter your password",
+                    // Show a mismatch as soon as they've typed something, not only after submit.
+                    error = confirmError().takeIf { submitted || confirmPassword.isNotEmpty() },
+                    isPassword = true,
+                    imeAction = ImeAction.Done,
+                    keyboardActions = KeyboardActions(onDone = { submit() })
+                )
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(280.dp)
-                    ) {
-                        items(filteredCountries) { country ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedCountry = country
-                                        showDialog = false
-                                        searchQuery = ""
-                                    }
-                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = country.flag, fontSize = 20.sp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = country.name,
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = 14.sp,
-                                    color = Color(0xFF18334A)
-                                )
-                                Text(
-                                    text = country.dialCode,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = Color(0xFF218C87)
-                                )
+                Spacer(Modifier.height(Dimens.SectionGap))
+                error?.let { FormErrorBanner(it) }
+                PrimaryButton("Create account", onClick = ::submit, loading = loading)
+
+                OrDivider()
+
+                SecondaryButton(
+                    text = "Continue with Google",
+                    iconPainter = painterResource(R.drawable.google_g),
+                    enabled = !loading,
+                    onClick = {
+                        loading = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val result = loginWithGoogle(context)
+                                if (result != null) onSignUpSuccess(result)
+                                else error = "Google sign-up was cancelled or failed. Please try again."
+                            } catch (e: Exception) {
+                                Log.e("AUTH_ERROR", "Google Sign up error", e)
+                                error = friendlyAuthError(e, signUp = true)
+                            } finally {
+                                loading = false
                             }
-                            HorizontalDivider(color = Color(0xFFE2E8F0))
                         }
                     }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = {
-                    showDialog = false
-                    searchQuery = ""
-                }) {
-                    Text("Close", color = Color.Gray)
-                }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = Color.White
-        )
+                )
+
+                AuthSwitchRow(prompt = "Already have an account?", action = "Sign in", onClick = onNavigateToSignIn)
+            }
+        }
+
+        if (loading) LoadingOverlay("Creating your account…")
     }
 }

@@ -1,227 +1,200 @@
 package com.example.myapplication.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material.icons.filled.DirectionsCar
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.api_service.TripDto
+import com.example.myapplication.api_service.TripRequest
+import com.example.myapplication.ui.*
+import kotlinx.coroutines.launch
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.*
 
-data class TripItem(
-    val name: String,
-    val location: String,
-    val status: String
-)
+/** Label and colour for a trip status, shared by the list and the tracking screen. */
+internal fun tripStatus(status: String): Pair<String, Tone> = when (status) {
+    "in_progress" -> "In progress" to Tone.Success
+    "completed" -> "Completed" to Tone.Neutral
+    "cancelled" -> "Cancelled" to Tone.Danger
+    else -> "Scheduled" to Tone.Warning
+}
 
+internal fun TripDto.progressLine(): String = when (status) {
+    "in_progress" -> buildString {
+        append("$progress% of the way")
+        if (etaMinutes != null) append(" · about $etaMinutes min left")
+    }
+    "completed" -> "Arrived ${formatServerTime(updatedAt)}"
+    "cancelled" -> "Cancelled ${formatServerTime(updatedAt)}"
+    else -> "Planned ${formatServerTime(createdAt)}"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlannedTripsScreen(
-    onNavigateToTracking: () -> Unit,
-    onNavigate: (String) -> Unit
+    personId: Int,
+    onBack: () -> Unit,
+    onOpenTrip: (Int) -> Unit
 ) {
-    var showCreateModal by remember { mutableStateOf(false) }
-    var tripName by remember { mutableStateOf("") }
-    var tripLocation by remember { mutableStateOf("") }
-    val tripsList = remember {
-        mutableStateListOf(
-            TripItem("Going to school", "Ibo Relocation Site", "Your child is on the way."),
-            TripItem("Going to school", "Ibo Relocation Site", "Your child is on the way."),
-            TripItem("Going to school", "Ibo Relocation Site", "Your child is on the way.")
-        )
-    }
+    val scope = rememberCoroutineScope()
+    val loader = rememberLoader(personId) { RetrofitClient.api.getTrips(personId) }
+    var showCreate by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var createError by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        bottomBar = {
-            BottomNavBar(currentRoute = "child_profile", onNavigate = onNavigate)
-        },
-        containerColor = Color(0xFFF7F8F6)
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp)
+    AppScaffold(
+        title = "Planned trips",
+        onBack = onBack,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { createError = null; showCreate = true },
+                containerColor = Brand,
+                contentColor = Surface,
+                shape = MaterialTheme.shapes.medium,
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("New trip", style = MaterialTheme.typography.labelLarge) }
+            )
+        }
+    ) { padding ->
+        LoadContent(loader, Modifier.padding(padding)) { trips ->
+            PullToRefreshBox(
+                isRefreshing = loader.refreshing,
+                onRefresh = { loader.reload() },
+                modifier = Modifier.fillMaxSize().padding(padding)
             ) {
-                Text(
-                    text = "Planned Trips",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1B3B2B)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(tripsList) { trip ->
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onNavigateToTracking)
-                        ) {
-                            Column {
-                                // Map / header preview box
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(100.dp)
-                                        .background(Color(0xFFE5E7EB))
-                                )
-
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        text = trip.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = Color(0xFF1B3B2B)
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.LocationOn,
-                                            contentDescription = null,
-                                            tint = Color.Gray,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = trip.location,
-                                            fontSize = 13.sp,
-                                            color = Color.Gray
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = trip.status,
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF4A7C59),
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Add trip card button at the bottom of the list
-                    item {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFE5E7EB)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(70.dp)
-                                .clickable { showCreateModal = true },
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add trip",
-                                    tint = Color(0xFF4B5563),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
+                if (trips.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Default.DirectionsCar,
+                        title = "No trips yet",
+                        message = "Plan a trip so you can follow their progress and get notified when they arrive.",
+                        actionLabel = "Plan a trip",
+                        onAction = { showCreate = true }
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.ItemGap)
+                    ) {
+                        items(trips, key = { it.id }) { trip -> TripCard(trip, onClick = { onOpenTrip(trip.id) }) }
                     }
                 }
             }
+        }
+    }
 
-            // Create Planned Trip Modal
-            if (showCreateModal) {
-                AlertDialog(
-                    onDismissRequest = { showCreateModal = false },
-                    title = {
-                        Text(
-                            text = "Create planned trip",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = Color(0xFF1B3B2B)
-                        )
-                    },
-                    text = {
-                        Column {
-                            Text(
-                                text = "Please input the name and the location of the trip",
-                                fontSize = 13.sp,
-                                color = Color.Gray
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(text = "Name", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedTextField(
-                                value = tripName,
-                                onValueChange = { tripName = it },
-                                placeholder = { Text("going to school") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                singleLine = true
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Text(text = "Location", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedTextField(
-                                value = tripLocation,
-                                onValueChange = { tripLocation = it },
-                                placeholder = { Text("location") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                singleLine = true
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                if (tripName.isNotBlank()) {
-                                    tripsList.add(TripItem(tripName, tripLocation.ifBlank { "Ibo Relocation Site" }, "Your child is on the way."))
-                                    tripName = ""
-                                    tripLocation = ""
-                                    showCreateModal = false
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)), // Purple color from Figma modal confirm
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Confirm", color = Color.White)
-                        }
-                    },
-                    dismissButton = {
-                        OutlinedButton(
-                            onClick = { showCreateModal = false },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Cancel", color = Color.Gray)
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = Color.White
-                )
+    if (showCreate) {
+        CreateTripDialog(
+            loading = creating,
+            serverError = createError,
+            onDismiss = { if (!creating) showCreate = false },
+            onCreate = { name, location ->
+                creating = true
+                createError = null
+                scope.launch {
+                    try {
+                        val trip = RetrofitClient.api.createTrip(personId, TripRequest(name, location))
+                        loader.set(listOf(trip) + loader.data.orEmpty())
+                        showCreate = false
+                    } catch (e: Exception) {
+                        createError = friendlyError(e)
+                    } finally {
+                        creating = false
+                    }
+                }
             }
+        )
+    }
+}
+
+@Composable
+private fun TripCard(trip: TripDto, onClick: () -> Unit) {
+    val (label, tone) = tripStatus(trip.status)
+    AppCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(trip.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            StatusPill(label, tone)
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.LocationOn, contentDescription = null, tint = InkSubtle, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(trip.location, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+        }
+        if (trip.status == "in_progress") {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { trip.progress / 100f },
+                color = Brand,
+                trackColor = BrandSoft,
+                modifier = Modifier.fillMaxWidth().height(6.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(trip.progressLine(), style = MaterialTheme.typography.bodySmall, color = Brand)
+    }
+}
+
+@Composable
+private fun CreateTripDialog(
+    loading: Boolean,
+    serverError: String?,
+    onDismiss: () -> Unit,
+    onCreate: (String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    val nameError = Validators.required(name, "Trip name")
+    val locationError = Validators.required(location, "Location")
+
+    AppDialog(
+        title = "Create planned trip",
+        description = "Enter the name and destination of the trip.",
+        icon = Icons.Default.AddLocationAlt,
+        onDismiss = onDismiss,
+        confirmText = "Confirm",
+        confirmLoading = loading,
+        onConfirm = {
+            submitted = true
+            if (nameError == null && locationError == null) onCreate(name.trim(), location.trim())
+        }
+    ) {
+        FormField(
+            label = "Name",
+            value = name,
+            onValueChange = { name = it },
+            placeholder = "Going to school",
+            error = nameError.takeIf { submitted },
+            capitalization = KeyboardCapitalization.Sentences
+        )
+        Spacer(Modifier.height(Dimens.FieldGap))
+        FormField(
+            label = "Location",
+            value = location,
+            onValueChange = { location = it },
+            placeholder = "Ibo Relocation Site",
+            error = locationError.takeIf { submitted },
+            capitalization = KeyboardCapitalization.Words,
+            imeAction = ImeAction.Done
+        )
+        if (serverError != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(serverError, style = MaterialTheme.typography.bodySmall, color = Danger)
         }
     }
 }
