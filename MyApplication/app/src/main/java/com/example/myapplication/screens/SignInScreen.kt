@@ -126,8 +126,8 @@ fun SignInScreen(
                         scope.launch {
                             try {
                                 val result = loginWithGoogle(context)
+                                // null means the user closed the account picker: nothing to report.
                                 if (result != null) onSignInSuccess(result)
-                                else error = "Google sign-in was cancelled or failed. Please try again."
                             } catch (e: Exception) {
                                 Log.e("AUTH_ERROR", "Google Login Exception", e)
                                 error = friendlyAuthError(e)

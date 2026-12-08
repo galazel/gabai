@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.myapplication.BuildConfig
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -185,6 +188,13 @@ object SessionManager {
     fun getName(context: Context): String? = getPrefs(context).getString(KEY_USER_NAME, null)
 }
 
+/** A Google sign-in problem with a message that can be shown to the user as-is. */
+class GoogleSignInException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * Signs in with the Google account picker. Returns null if the user closed the picker,
+ * throws [GoogleSignInException] when Google can't sign in, and lets server errors through.
+ */
 suspend fun loginWithGoogle(context: Context): AuthResponse? {
     val credentialManager = CredentialManager.create(context)
 
@@ -211,8 +221,12 @@ suspend fun loginWithGoogle(context: Context): AuthResponse? {
 
         Log.d("AUTH_SUCCESS", "Logged in as ${authResponse.email}")
         authResponse
-    } catch (e: Exception) {
-        Log.e("AUTH_ERROR", "Login failed: ${e.message}", e)
+    } catch (e: GetCredentialCancellationException) {
         null
+    } catch (e: NoCredentialException) {
+        throw GoogleSignInException("No Google account found on this phone. Add one in Settings, then try again.", e)
+    } catch (e: GetCredentialException) {
+        Log.e("AUTH_ERROR", "Google sign-in failed: ${e.type}", e)
+        throw GoogleSignInException("Google sign-in isn't available right now. Please try again.", e)
     }
 }

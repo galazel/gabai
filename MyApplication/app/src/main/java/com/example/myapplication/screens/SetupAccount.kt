@@ -152,8 +152,8 @@ fun SetupAccount(
                         scope.launch {
                             try {
                                 val result = loginWithGoogle(context)
+                                // null means the user closed the account picker: nothing to report.
                                 if (result != null) onSignUpSuccess(result)
-                                else error = "Google sign-up was cancelled or failed. Please try again."
                             } catch (e: Exception) {
                                 Log.e("AUTH_ERROR", "Google Sign up error", e)
                                 error = friendlyAuthError(e, signUp = true)
