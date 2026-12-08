@@ -30,8 +30,7 @@ private data class Overview(val people: List<PersonDto>, val alerts: List<AlertD
 @Composable
 fun DashboardScreen(
     onOpenPerson: (Int) -> Unit,
-    onOpenAlerts: () -> Unit,
-    onAddPerson: () -> Unit
+    onOpenAlerts: () -> Unit
 ) {
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
@@ -110,21 +109,15 @@ fun DashboardScreen(
                         }
                     }
                     item {
-                        SectionHeader(
-                            "My people",
-                            modifier = Modifier.padding(top = Dimens.ItemGap),
-                            actionLabel = if (data.people.isEmpty()) null else "Add",
-                            onAction = onAddPerson
-                        )
+                        SectionHeader("My people", modifier = Modifier.padding(top = Dimens.ItemGap))
                     }
                     if (data.people.isEmpty()) {
                         item {
                             EmptyState(
                                 icon = Icons.Default.FamilyRestroom,
                                 title = "No one added yet",
-                                message = "Add the person who wears the GABAI glasses to start monitoring them.",
-                                actionLabel = "Add a child",
-                                onAction = onAddPerson
+                                // Adding happens from the + button in the bottom bar.
+                                message = "Tap the + button below to add the person who wears the GABAI glasses."
                             )
                         }
                     }

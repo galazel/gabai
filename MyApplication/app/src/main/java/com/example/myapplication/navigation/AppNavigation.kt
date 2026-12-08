@@ -236,8 +236,7 @@ fun AppNavigation() {
             composable(Routes.HOME) {
                 DashboardScreen(
                     onOpenPerson = { navController.navigate(Routes.childProfile(it)) },
-                    onOpenAlerts = { navController.navigate(Routes.alerts()) },
-                    onAddPerson = { navController.navigate(Routes.ADD_PERSON) }
+                    onOpenAlerts = { navController.navigate(Routes.alerts()) }
                 )
             }
 
