@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
+import com.example.myapplication.api_service.LoginRequest
+import com.example.myapplication.api_service.RetrofitClient
+import com.example.myapplication.api_service.loginWithGoogle
+import kotlinx.coroutines.launch
 
 @Composable
 fun SignInScreen(
@@ -33,6 +38,10 @@ fun SignInScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var rememberMe by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val scrollState = rememberScrollState()
 
@@ -197,7 +206,25 @@ fun SignInScreen(
                     .padding(horizontal = 24.dp, vertical = 24.dp)
             ) {
                 Button(
-                    onClick = onSignInSuccess,
+                    onClick = {
+                        if (email.isBlank() || password.isBlank()) {
+                            error = "Enter your email and password"
+                        } else {
+                            loading = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    RetrofitClient.api.login(LoginRequest(email.trim(), password))
+                                    onSignInSuccess()
+                                } catch (e: Exception) {
+                                    error = "Sign in failed. Check your details and connection."
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !loading,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59)),
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier
@@ -210,6 +237,38 @@ fun SignInScreen(
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
+                }
+
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text("or", color = Color.Gray)
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        loading = true
+                        error = null
+                        scope.launch {
+                            try {
+                                if (loginWithGoogle(context) != null) {
+                                    onSignInSuccess()
+                                } else {
+                                    error = "Google sign in failed. Please try again."
+                                }
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    Icon(painterResource(R.drawable.google_g), contentDescription = null, tint = Color.Unspecified)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("Continue with Google")
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
