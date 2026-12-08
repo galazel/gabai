@@ -19,8 +19,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
-import com.example.myapplication.api_service.AlertDto
-import com.example.myapplication.api_service.AlertUpdate
+import com.example.myapplication.models.AlertDto
+import com.example.myapplication.models.AlertUpdate
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*
@@ -129,6 +129,19 @@ private fun AlertDetail(
             DetailLine(Icons.Default.AccessTime, formatServerTime(alert.createdAt))
             DetailLine(Icons.Default.LocationOn, alert.locationDetected?.takeIf { it.isNotBlank() } ?: "Location not reported")
         }
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        SectionHeader("Where it happened")
+        Spacer(Modifier.height(Dimens.ItemGap))
+        LiveMap(
+            target = alert.position,
+            title = alert.personName,
+            subtitle = alert.title,
+            updatedAt = alert.createdAt,
+            critical = alert.isCritical,
+            timeVerb = "Reported",
+            emptyLabel = "The glasses didn't report a location"
+        )
 
         if (error != null) {
             Spacer(Modifier.height(Dimens.ItemGap))

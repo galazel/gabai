@@ -201,3 +201,13 @@ fun formatAgo(iso: String?): String {
         else -> formatServerTime(iso)
     }
 }
+
+/** "45 s", "18 min", "1 h 5 min". */
+fun formatDuration(seconds: Int): String = when {
+    seconds < 60 -> "$seconds s"
+    seconds < 3600 -> "${(seconds + 30) / 60} min"
+    else -> {
+        val m = (seconds + 30) / 60
+        if (m % 60 == 0) "${m / 60} h" else "${m / 60} h ${m % 60} min"
+    }
+}

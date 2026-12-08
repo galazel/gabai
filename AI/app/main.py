@@ -1,20 +1,45 @@
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
 
 from app import auth
 from app.database import engine, Base, get_db
+from app.deps import email_taken_message, find_user_by_email, normalize_email
 from app.models import User
 from app.routers import alerts, conversations, devices, persons, trips, users
 
 # Create any missing tables (users, persons, user_persons, person_devices, planned_trips,
 # emergency_alerts, conversations, messages). Existing tables and data are left alone.
 Base.metadata.create_all(bind=engine)
-if "phone" not in {column["name"] for column in inspect(engine).get_columns("users")}:
+# Columns added after the first release: add them to existing databases.
+_NEW_COLUMNS = {
+    "users": {"phone": "VARCHAR"},
+    "person_devices": {"latitude": "FLOAT", "longitude": "FLOAT",
+                       "location_updated_at": "TIMESTAMP WITH TIME ZONE"},
+    "emergency_alerts": {"latitude": "FLOAT", "longitude": "FLOAT"},
+    "planned_trips": {"started_at": "TIMESTAMP WITH TIME ZONE", "arrived_at": "TIMESTAMP WITH TIME ZONE",
+                      "duration_seconds": "INTEGER",
+                      "start_latitude": "FLOAT", "start_longitude": "FLOAT",
+                      "end_latitude": "FLOAT", "end_longitude": "FLOAT",
+                      "destination_latitude": "FLOAT", "destination_longitude": "FLOAT"},
+}
+for _table, _columns in _NEW_COLUMNS.items():
+    _existing = {column["name"] for column in inspect(engine).get_columns(_table)}
+    for _name, _type in _columns.items():
+        if _name not in _existing:
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE {_table} ADD COLUMN {_name} {_type}"))
+
+# One account per email whatever the capitalisation; the database enforces it so two sign-ups
+# racing each other can't both get through. Skipped (with a warning) if old duplicates exist.
+try:
     with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR"))
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON users (lower(email))"))
+except Exception as exc:  # e.g. existing rows that differ only by case
+    print(f"WARNING: could not add the case-insensitive email index: {exc}")
 
 app = FastAPI(title="GABAI API")
 
@@ -42,18 +67,24 @@ class GoogleAuthRequest(BaseModel):
 
 @app.post("/api/auth/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
-    if db.query(User).filter(User.email == data.email).first():
-        raise HTTPException(status_code=400, detail="Email already registered")
+    email = normalize_email(data.email)
+    existing = find_user_by_email(db, email)
+    if existing:
+        raise HTTPException(status_code=409, detail=email_taken_message(existing))
 
     new_user = User(
-        name=data.name,
-        email=data.email,
+        name=data.name.strip(),
+        email=email,
         phone=data.phone,
         hashed_password=auth.hash_password(data.password),
         auth_provider="LOCAL"
     )
     db.add(new_user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # the same email signed up a moment ago
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in instead.")
     db.refresh(new_user)
 
     token = auth.create_access_token(new_user.email)
@@ -61,7 +92,7 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
 
 @app.post("/api/auth/login")
 def login(data: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == data.email).first()
+    user = find_user_by_email(db, data.email)
     if not user or not user.hashed_password or not auth.verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
@@ -71,10 +102,10 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 @app.post("/api/auth/google")
 def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
     google_info = auth.verify_google_token(data.idToken)
-    email = google_info["email"]
+    email = normalize_email(google_info["email"])
     name = google_info.get("name", "Google User")
 
-    user = db.query(User).filter(User.email == email).first()
+    user = find_user_by_email(db, email)
     if not user:
         user = User(name=name, email=email, phone=data.phone, auth_provider="GOOGLE")
         db.add(user)

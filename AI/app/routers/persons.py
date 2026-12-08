@@ -101,7 +101,9 @@ def create_trip(person_id: int, data: schemas.TripIn,
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     person = person_for_user(db, user, person_id)
     trip = PlannedTrip(person_id=person.id, created_by=user.id, title=data.title,
-                       location=data.location, description=data.description)
+                       location=data.location, description=data.description,
+                       destination_latitude=data.destination_latitude,
+                       destination_longitude=data.destination_longitude)
     db.add(trip)
     db.commit()
     db.refresh(trip)

@@ -1,10 +1,11 @@
 """The signed-in guardian's own account."""
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth, schemas
 from app.database import get_db
-from app.deps import get_current_user
+from app.deps import find_user_by_email, get_current_user, normalize_email
 from app.models import User
 
 router = APIRouter(prefix="/api/user", tags=["user"])
@@ -23,12 +24,13 @@ def get_profile(user: User = Depends(get_current_user)):
 @router.patch("/profile", response_model=schemas.ProfileUpdateOut)
 def update_profile(data: schemas.ProfileUpdate, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
-    if data.email is not None and data.email != user.email:
-        if db.query(User).filter(User.email == data.email).first():
-            raise HTTPException(status_code=409, detail="That email is already used by another account")
+    if data.email is not None and normalize_email(data.email) != normalize_email(user.email):
         if user.auth_provider == "GOOGLE":
             raise HTTPException(status_code=400, detail="Google accounts can't change their email here")
-        user.email = data.email
+        other = find_user_by_email(db, data.email)
+        if other is not None and other.id != user.id:
+            raise HTTPException(status_code=409, detail="That email is already used by another account")
+        user.email = normalize_email(data.email)
     if data.name is not None:
         user.name = data.name
     if data.phone is not None:
@@ -37,7 +39,11 @@ def update_profile(data: schemas.ProfileUpdate, user: User = Depends(get_current
         if user.auth_provider == "GOOGLE":
             raise HTTPException(status_code=400, detail="Google accounts sign in with Google, not a password")
         user.hashed_password = auth.hash_password(data.new_password)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # someone took the email between our check and the save
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That email is already used by another account")
     db.refresh(user)
     # Tokens carry the email, so issue a fresh one in case it changed.
     return {**_profile(user), "access_token": auth.create_access_token(user.email)}

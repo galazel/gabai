@@ -175,17 +175,22 @@ internal fun AuthSwitchRow(prompt: String, action: String, onClick: () -> Unit) 
 }
 
 @Composable
-internal fun FormErrorBanner(message: String) {
-    Text(
-        message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = Danger,
+internal fun FormErrorBanner(message: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp)
             .background(DangerContainer, MaterialTheme.shapes.small)
-            .padding(12.dp)
-    )
+            .padding(start = 12.dp, end = if (actionLabel != null) 4.dp else 12.dp, top = 12.dp, bottom = 12.dp)
+    ) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = Danger, modifier = Modifier.weight(1f))
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = Brand)
+            }
+        }
+    }
 }
 
 /** Auth errors use the server's own message ("Invalid email or password", "Email already registered"). */

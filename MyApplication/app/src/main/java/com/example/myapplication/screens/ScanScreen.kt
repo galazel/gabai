@@ -66,7 +66,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.myapplication.api_service.PairDeviceRequest
+import com.example.myapplication.models.PairDeviceRequest
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.friendlyError

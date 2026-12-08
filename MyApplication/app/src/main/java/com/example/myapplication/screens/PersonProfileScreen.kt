@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.api_service.PersonDto
+import com.example.myapplication.models.PersonDto
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*
@@ -117,6 +117,16 @@ private fun PersonProfileContent(
             )
             Spacer(Modifier.height(8.dp))
             InfoLine(Icons.Default.Visibility, "Glasses ${device.deviceCode} · last seen ${formatAgo(device.lastSeenAt)}")
+
+            Spacer(Modifier.height(Dimens.SectionGap))
+            SectionHeader("Live location")
+            Spacer(Modifier.height(Dimens.ItemGap))
+            LiveMap(
+                target = device.position,
+                title = person.fullName,
+                subtitle = device.lastLocation?.takeIf { it.isNotBlank() },
+                updatedAt = device.locationUpdatedAt,
+            )
         }
 
         Spacer(Modifier.height(Dimens.SectionGap))

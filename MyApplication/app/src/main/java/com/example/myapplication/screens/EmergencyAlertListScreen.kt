@@ -18,7 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.example.myapplication.api_service.AlertDto
+import com.example.myapplication.models.AlertDto
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*

@@ -29,6 +29,9 @@ android {
         val baseURL = envProps.getProperty("BASE_URL") ?: ""
         buildConfigField("String", "CLIENT_ID", "\"$webClientId\"")
         buildConfigField("String", "BASE_URL", "\"$baseURL\"")
+        // Google Maps key, read from GOOGLE_MAP in app/.env and filled into AndroidManifest.xml.
+        manifestPlaceholders["MAPS_API_KEY"] = envProps.getProperty("GOOGLE_MAP") ?: ""
+        buildConfigField("boolean", "HAS_MAPS_KEY", "${!envProps.getProperty("GOOGLE_MAP").isNullOrBlank()}")
 
     }
 
@@ -60,6 +63,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.navigation.compose)
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("com.google.maps.android:maps-compose:6.4.1")
+    implementation("com.google.android.libraries.places:places:4.1.0")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Retrofit (talks to FastAPI)
     implementation("com.squareup.retrofit2:retrofit:2.11.0")

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+    Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
 )
 from sqlalchemy.orm import relationship
 
@@ -63,6 +63,9 @@ class PersonDevice(Base):
     status = Column(String(20), nullable=False, default="offline")  # "online" | "offline"
     battery_level = Column(Integer, nullable=True)                   # 0-100
     last_location = Column(String(100), nullable=True)
+    latitude = Column(Float, nullable=True)                          # last GPS fix from the glasses
+    longitude = Column(Float, nullable=True)
+    location_updated_at = Column(DateTime(timezone=True), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
     paired_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -83,8 +86,35 @@ class PlannedTrip(Base):
     description = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    # Timing: how long the person actually took to get there.
+    started_at = Column(DateTime(timezone=True), nullable=True)   # set when the trip goes in_progress
+    arrived_at = Column(DateTime(timezone=True), nullable=True)   # set when it is completed
+    duration_seconds = Column(Integer, nullable=True)             # arrived_at - started_at
+    # Where the glasses were when the trip started and ended (the end point is the destination).
+    start_latitude = Column(Float, nullable=True)
+    start_longitude = Column(Float, nullable=True)
+    end_latitude = Column(Float, nullable=True)
+    end_longitude = Column(Float, nullable=True)
+    # Where the trip is going, as given when it was planned (looked up from the address).
+    destination_latitude = Column(Float, nullable=True)
+    destination_longitude = Column(Float, nullable=True)
 
     person = relationship("Person", back_populates="trips")
+    points = relationship("TripPoint", back_populates="trip", cascade="all, delete-orphan",
+                          order_by="TripPoint.recorded_at")
+
+
+class TripPoint(Base):
+    """The path walked on a trip: one row per GPS fix the glasses sent while it was in progress."""
+    __tablename__ = "trip_points"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trip_id = Column(Integer, ForeignKey("planned_trips.id", ondelete="CASCADE"), index=True, nullable=False)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    recorded_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    trip = relationship("PlannedTrip", back_populates="points")
 
 
 class EmergencyAlert(Base):
@@ -99,6 +129,8 @@ class EmergencyAlert(Base):
     description = Column(Text, nullable=True)
     image_url = Column(Text, nullable=True)
     location_detected = Column(String(100), nullable=True)
+    latitude = Column(Float, nullable=True)                          # where the glasses were
+    longitude = Column(Float, nullable=True)
     is_read = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 

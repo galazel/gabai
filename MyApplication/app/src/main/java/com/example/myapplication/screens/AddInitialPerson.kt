@@ -16,8 +16,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.api_service.PersonDto
-import com.example.myapplication.api_service.PersonRequest
+import com.example.myapplication.models.PersonDto
+import com.example.myapplication.models.PersonRequest
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.LoadContent
 import com.example.myapplication.ui.Validators

@@ -13,8 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.api_service.AlertDto
-import com.example.myapplication.api_service.PersonDto
+import com.example.myapplication.models.AlertDto
+import com.example.myapplication.models.PersonDto
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*

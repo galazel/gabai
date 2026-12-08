@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 def _strip(v):
@@ -56,6 +56,9 @@ class DeviceOut(BaseModel):
     status: str
     battery_level: int | None
     last_location: str | None
+    latitude: float | None = None
+    longitude: float | None = None
+    location_updated_at: datetime | None = None
     last_seen_at: datetime | None
 
 
@@ -91,6 +94,15 @@ class TripIn(BaseModel):
     title: str = Field(min_length=1, max_length=50)
     location: str = Field(min_length=1, max_length=100)
     description: str | None = Field(None, max_length=100)
+    # Optional map point for the destination; latitude and longitude come together.
+    destination_latitude: float | None = Field(None, ge=-90, le=90)
+    destination_longitude: float | None = Field(None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.destination_latitude is None) != (self.destination_longitude is None):
+            raise ValueError("Send destination_latitude and destination_longitude together")
+        return self
 
     _s = field_validator("title", "location", "description", mode="before")(_strip)
 
@@ -99,6 +111,21 @@ class TripUpdate(BaseModel):
     status: TripStatus | None = None
     progress: int | None = Field(None, ge=0, le=100)
     eta_minutes: int | None = Field(None, ge=0)
+    # Move the destination pin (both together).
+    destination_latitude: float | None = Field(None, ge=-90, le=90)
+    destination_longitude: float | None = Field(None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.destination_latitude is None) != (self.destination_longitude is None):
+            raise ValueError("Send destination_latitude and destination_longitude together")
+        return self
+
+
+class TripPointOut(BaseModel):
+    latitude: float
+    longitude: float
+    recorded_at: datetime
 
 
 class TripOut(BaseModel):
@@ -113,6 +140,16 @@ class TripOut(BaseModel):
     description: str | None
     created_at: datetime
     updated_at: datetime
+    device: DeviceOut | None = None  # the glasses wearing person's live position, for the trip map
+    started_at: datetime | None = None
+    arrived_at: datetime | None = None
+    duration_seconds: int | None = None      # how long this trip took (completed trips)
+    typical_minutes: int | None = None       # average of this person's past trips to the same place
+    start_latitude: float | None = None        # where the glasses were when the trip started
+    start_longitude: float | None = None
+    destination_latitude: float | None = None  # planned point, else where this/an earlier trip here ended
+    destination_longitude: float | None = None
+    path: list[TripPointOut] = []            # only filled by GET /api/trips/{id}
 
 
 # ---------------------------------------------------------------- alerts
@@ -127,6 +164,8 @@ class AlertOut(BaseModel):
     description: str | None
     image_url: str | None
     location_detected: str | None
+    latitude: float | None = None
+    longitude: float | None = None
     is_read: bool
     created_at: datetime
 
@@ -162,13 +201,29 @@ class MessageOut(BaseModel):
 
 # ---------------------------------------------------------------- device-side (glasses)
 
-class DeviceStatusIn(BaseModel):
+class _GpsFix(BaseModel):
+    """Optional GPS fix; latitude and longitude must come together."""
+    latitude: float | None = Field(None, ge=-90, le=90)
+    longitude: float | None = Field(None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Send latitude and longitude together")
+        return self
+
+    @property
+    def has_fix(self) -> bool:
+        return self.latitude is not None and self.longitude is not None
+
+
+class DeviceStatusIn(_GpsFix):
     status: Literal["online", "offline"] = "online"
     battery_level: int | None = Field(None, ge=0, le=100)
     location: str | None = Field(None, max_length=100)
 
 
-class DeviceAlertIn(BaseModel):
+class DeviceAlertIn(_GpsFix):
     title: str = Field(min_length=1, max_length=100)
     description: str | None = None
     severity: Literal["critical", "warning"] = "critical"
@@ -177,7 +232,7 @@ class DeviceAlertIn(BaseModel):
     image_base64: str | None = None  # JPEG/PNG bytes, base64-encoded; saved under /uploads
 
 
-class DeviceTripProgressIn(BaseModel):
+class DeviceTripProgressIn(_GpsFix):
     trip_id: int
     progress: int = Field(ge=0, le=100)
     eta_minutes: int | None = Field(None, ge=0)

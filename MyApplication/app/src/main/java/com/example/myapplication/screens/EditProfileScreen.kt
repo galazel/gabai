@@ -16,10 +16,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.api_service.ProfileUpdate
+import com.example.myapplication.models.ProfileUpdate
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.api_service.SessionManager
-import com.example.myapplication.api_service.UserProfile
+import com.example.myapplication.models.UserProfile
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*

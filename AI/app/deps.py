@@ -1,22 +1,40 @@
 """Shared dependencies: the signed-in user, access checks and response builders."""
+import math
+import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import auth, schemas
 from app.database import get_db
 from app.models import (
-    Conversation, EmergencyAlert, Message, Person, PersonDevice, PlannedTrip, User, UserPerson
+    Conversation, EmergencyAlert, Message, Person, PersonDevice, PlannedTrip, TripPoint, User, UserPerson
 )
+
+def normalize_email(email: str) -> str:
+    """Emails are matched without regard to case or surrounding spaces: A@B.com is a@b.com."""
+    return email.strip().lower()
+
+
+def find_user_by_email(db: Session, email: str) -> User | None:
+    """The account for this email, matching any capitalisation (older rows may be mixed case)."""
+    return db.query(User).filter(func.lower(User.email) == normalize_email(email)).first()
+
+
+def email_taken_message(existing: User) -> str:
+    if existing.auth_provider == "GOOGLE":
+        return "An account with this email already exists. Sign in with Google instead."
+    return "An account with this email already exists. Sign in instead."
+
 
 # A device that hasn't checked in for this long is shown as offline.
 DEVICE_OFFLINE_AFTER = timedelta(minutes=5)
 
 
 def get_current_user(email: str = Depends(auth.get_current_user_email), db: Session = Depends(get_db)) -> User:
-    user = db.query(User).filter(User.email == email).first()
+    user = find_user_by_email(db, email)
     if user is None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
     return user
@@ -82,6 +100,9 @@ def device_out(device: PersonDevice | None) -> schemas.DeviceOut | None:
         status="offline" if stale else device.status,
         battery_level=device.battery_level,
         last_location=device.last_location,
+        latitude=device.latitude,
+        longitude=device.longitude,
+        location_updated_at=_aware(device.location_updated_at),
         last_seen_at=last_seen,
     )
 
@@ -110,12 +131,127 @@ def person_out(db: Session, person: Person) -> schemas.PersonOut:
     )
 
 
-def trip_out(trip: PlannedTrip) -> schemas.TripOut:
+def apply_trip_status(trip: PlannedTrip, status: str, now: datetime) -> None:
+    """Change a trip's status and record its timing (start, arrival, how long it took)."""
+    device = trip.person.device
+    fix = (device.latitude, device.longitude) if device and device.latitude is not None else (None, None)
+    if status == "in_progress":
+        # Re-opened after arriving: the old arrival no longer counts.
+        trip.arrived_at = trip.duration_seconds = None
+        trip.end_latitude = trip.end_longitude = None
+    if status == "in_progress" and trip.started_at is None:
+        trip.started_at = now
+        trip.start_latitude, trip.start_longitude = fix
+        if fix[0] is not None and not trip.points:
+            # The path begins where the trip started.
+            trip.points.append(TripPoint(latitude=fix[0], longitude=fix[1], recorded_at=now))
+    elif status == "completed" and trip.status != "completed":
+        trip.started_at = trip.started_at or now
+        trip.arrived_at = now
+        trip.duration_seconds = max(0, int((now - _aware(trip.started_at)).total_seconds()))
+        trip.end_latitude, trip.end_longitude = fix
+        trip.progress, trip.eta_minutes = 100, 0
+    elif status == "scheduled":  # reset
+        trip.started_at = trip.arrived_at = trip.duration_seconds = None
+        trip.start_latitude = trip.start_longitude = trip.end_latitude = trip.end_longitude = None
+    trip.status = status
+
+
+def record_trip_point(db: Session, device: PersonDevice, now: datetime) -> None:
+    """Add the glasses' current fix to the path of the person's trip in progress, if any."""
+    if device.latitude is None or device.longitude is None:
+        return
+    trip = (
+        db.query(PlannedTrip)
+        .filter(PlannedTrip.person_id == device.person_id, PlannedTrip.status == "in_progress")
+        .order_by(PlannedTrip.updated_at.desc())
+        .first()
+    )
+    if trip is None:
+        return
+    last = trip.points[-1] if trip.points else None
+    if last and (last.latitude, last.longitude) == (device.latitude, device.longitude):
+        return  # standing still: don't store the same spot again
+    trip.points.append(TripPoint(latitude=device.latitude, longitude=device.longitude, recorded_at=now))
+    track_trip(db, trip, device, now)
+
+
+# A trip ends by itself once the glasses come this close to the destination. GPS on a
+# phone-class receiver is usually good to 5-20 m, so 40 m avoids missing the arrival.
+ARRIVAL_RADIUS_M = float(os.getenv("ARRIVAL_RADIUS_M", "40"))
+
+
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres."""
+    r = 6_371_000
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def trip_destination(db: Session | None, trip: PlannedTrip) -> tuple[float, float] | None:
+    """The planned destination, else where this or an earlier trip to the same place ended."""
+    if trip.destination_latitude is not None:
+        return trip.destination_latitude, trip.destination_longitude
+    if trip.end_latitude is not None:
+        return trip.end_latitude, trip.end_longitude
+    if db is not None:
+        last = (_same_place_trips(db, trip).filter(PlannedTrip.end_latitude.isnot(None))
+                .order_by(PlannedTrip.arrived_at.desc()).first())
+        if last:
+            return last.end_latitude, last.end_longitude
+    return None
+
+
+def track_trip(db: Session, trip: PlannedTrip, device: PersonDevice, now: datetime,
+               set_progress: bool = True) -> None:
+    """After a new fix on a running trip: finish it on arrival, else update progress by distance."""
+    if trip.status != "in_progress" or device.latitude is None:
+        return
+    dest = trip_destination(db, trip)
+    if dest is None:
+        return
+    left = distance_m(device.latitude, device.longitude, *dest)
+    if left <= ARRIVAL_RADIUS_M:
+        apply_trip_status(trip, "completed", now)
+        return
+    if set_progress and trip.start_latitude is not None:
+        total = distance_m(trip.start_latitude, trip.start_longitude, *dest)
+        if total > ARRIVAL_RADIUS_M:
+            trip.progress = max(0, min(99, round(100 * (1 - (left - ARRIVAL_RADIUS_M) / (total - ARRIVAL_RADIUS_M)))))
+
+
+def _same_place_trips(db: Session, trip: PlannedTrip):
+    """This person's other completed trips to the same place (same destination text)."""
+    return (
+        db.query(PlannedTrip)
+        .filter(PlannedTrip.person_id == trip.person_id, PlannedTrip.id != trip.id,
+                PlannedTrip.status == "completed",
+                func.lower(PlannedTrip.location) == trip.location.strip().lower())
+    )
+
+
+def trip_out(trip: PlannedTrip, detail: bool = False) -> schemas.TripOut:
+    db = object_session(trip)
+    typical = None
+    dest = trip_destination(db, trip) or (None, None)
+    if db is not None:
+        avg = _same_place_trips(db, trip).filter(PlannedTrip.duration_seconds.isnot(None)).with_entities(
+            func.avg(PlannedTrip.duration_seconds)).scalar()
+        typical = max(1, round(avg / 60)) if avg is not None else None
     return schemas.TripOut(
         id=trip.id, person_id=trip.person_id, person_name=trip.person.full_name,
         title=trip.title, location=trip.location, status=trip.status, progress=trip.progress,
         eta_minutes=trip.eta_minutes, description=trip.description,
         created_at=_aware(trip.created_at), updated_at=_aware(trip.updated_at),
+        device=device_out(trip.person.device),
+        started_at=_aware(trip.started_at), arrived_at=_aware(trip.arrived_at),
+        duration_seconds=trip.duration_seconds, typical_minutes=typical,
+        start_latitude=trip.start_latitude, start_longitude=trip.start_longitude,
+        destination_latitude=dest[0], destination_longitude=dest[1],
+        path=[schemas.TripPointOut(latitude=p.latitude, longitude=p.longitude, recorded_at=_aware(p.recorded_at))
+              for p in trip.points] if detail else [],
     )
 
 
@@ -124,7 +260,8 @@ def alert_out(alert: EmergencyAlert) -> schemas.AlertOut:
         id=alert.id, person_id=alert.person_id, person_name=alert.person.full_name,
         status=alert.status, severity=alert.severity, title=alert.title,
         description=alert.description, image_url=alert.image_url,
-        location_detected=alert.location_detected, is_read=alert.is_read,
+        location_detected=alert.location_detected,
+        latitude=alert.latitude, longitude=alert.longitude, is_read=alert.is_read,
         created_at=_aware(alert.created_at),
     )
 

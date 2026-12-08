@@ -1,5 +1,16 @@
 package com.example.myapplication.screens
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.models.GeoPoint
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -7,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.filled.DirectionsCar
 import com.example.myapplication.api_service.RetrofitClient
-import com.example.myapplication.api_service.TripDto
-import com.example.myapplication.api_service.TripRequest
+import com.example.myapplication.models.TripDto
+import com.example.myapplication.models.TripRequest
 import com.example.myapplication.ui.*
 import kotlinx.coroutines.launch
 import com.example.myapplication.ui.components.*
@@ -38,7 +48,8 @@ internal fun TripDto.progressLine(): String = when (status) {
         append("$progress% of the way")
         if (etaMinutes != null) append(" · about $etaMinutes min left")
     }
-    "completed" -> "Arrived ${formatServerTime(updatedAt)}"
+    "completed" -> durationSeconds?.let { "Arrived in ${formatDuration(it)} · ${formatServerTime(arrivedAt ?: updatedAt)}" }
+        ?: "Arrived ${formatServerTime(updatedAt)}"
     "cancelled" -> "Cancelled ${formatServerTime(updatedAt)}"
     else -> "Planned ${formatServerTime(createdAt)}"
 }
@@ -51,6 +62,7 @@ fun PlannedTripsScreen(
     onOpenTrip: (Int) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val loader = rememberLoader(personId) { RetrofitClient.api.getTrips(personId) }
     var showCreate by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
@@ -102,12 +114,18 @@ fun PlannedTripsScreen(
             loading = creating,
             serverError = createError,
             onDismiss = { if (!creating) showCreate = false },
-            onCreate = { name, location ->
+            onCreate = { name, location, pinned ->
                 creating = true
                 createError = null
                 scope.launch {
                     try {
-                        val trip = RetrofitClient.api.createTrip(personId, TripRequest(name, location))
+                        // Use the spot picked on the map; otherwise look the address up. The trip
+                        // is saved either way.
+                        val point = pinned ?: geocode(context, location)
+                        val trip = RetrofitClient.api.createTrip(
+                            personId,
+                            TripRequest(name, location, destinationLatitude = point?.latitude, destinationLongitude = point?.longitude)
+                        )
                         loader.set(listOf(trip) + loader.data.orEmpty())
                         showCreate = false
                     } catch (e: Exception) {
@@ -154,11 +172,14 @@ private fun CreateTripDialog(
     loading: Boolean,
     serverError: String?,
     onDismiss: () -> Unit,
-    onCreate: (String, String) -> Unit
+    onCreate: (name: String, location: String, pinned: GeoPoint?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
+    var pinned by remember { mutableStateOf<PickedPlace?>(null) }
+    var picking by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
+    var searchingPlace by remember { mutableStateOf(false) }
     val nameError = Validators.required(name, "Trip name")
     val locationError = Validators.required(location, "Location")
 
@@ -171,7 +192,7 @@ private fun CreateTripDialog(
         confirmLoading = loading,
         onConfirm = {
             submitted = true
-            if (nameError == null && locationError == null) onCreate(name.trim(), location.trim())
+            if (nameError == null && locationError == null) onCreate(name.trim(), location.trim(), pinned?.point)
         }
     ) {
         FormField(
@@ -183,18 +204,71 @@ private fun CreateTripDialog(
             capitalization = KeyboardCapitalization.Sentences
         )
         Spacer(Modifier.height(Dimens.FieldGap))
-        FormField(
-            label = "Location",
-            value = location,
-            onValueChange = { location = it },
-            placeholder = "Ibo Relocation Site",
-            error = locationError.takeIf { submitted },
-            capitalization = KeyboardCapitalization.Words,
-            imeAction = ImeAction.Done
-        )
+        // Tap to open the place search, like choosing a destination in a ride app.
+        FieldLabel("Location")
+        val place = pinned
+        val shownError = locationError.takeIf { submitted }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .border(1.dp, if (shownError != null) Danger else Line, MaterialTheme.shapes.small)
+                .clickable { searchingPlace = true }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (place != null) Icons.Default.Place else Icons.Default.Search, contentDescription = null,
+                tint = if (place != null) Danger else InkSubtle, modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                if (location.isBlank()) {
+                    Text("Search a place, e.g. UCLM", style = MaterialTheme.typography.bodyLarge, color = InkSubtle)
+                } else {
+                    Text(location, style = MaterialTheme.typography.bodyLarge, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    place?.name?.removePrefix("$location, ")?.takeIf { it != location }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = InkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (shownError != null) {
+            Text(shownError, style = MaterialTheme.typography.bodySmall, color = Danger, modifier = Modifier.padding(start = 14.dp, top = 4.dp))
+        }
         if (serverError != null) {
             Spacer(Modifier.height(8.dp))
             Text(serverError, style = MaterialTheme.typography.bodySmall, color = Danger)
         }
+    }
+
+    if (searchingPlace) {
+        PlaceSearchDialog(
+            initialQuery = if (pinned == null) location else "",
+            onDismiss = { searchingPlace = false },
+            onPicked = {
+                pinned = it
+                location = (it.name ?: "").substringBefore(", ").take(100)
+                searchingPlace = false
+            },
+            onUseMap = { q ->
+                if (q.isNotBlank()) location = q.trim().take(100)
+                searchingPlace = false
+                picking = true
+            }
+        )
+    }
+
+    if (picking) {
+        LocationPickerDialog(
+            initialQuery = location,
+            initial = pinned?.point,
+            onDismiss = { picking = false },
+            onPicked = {
+                pinned = it
+                if (it.name != null && location.isBlank()) location = it.name.substringBefore(", ").take(100)
+                picking = false
+            }
+        )
     }
 }

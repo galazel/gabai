@@ -22,9 +22,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.myapplication.api_service.ConversationDto
-import com.example.myapplication.api_service.MessageDto
-import com.example.myapplication.api_service.MessageRequest
+import com.example.myapplication.models.ConversationDto
+import com.example.myapplication.models.MessageDto
+import com.example.myapplication.models.MessageRequest
 import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*

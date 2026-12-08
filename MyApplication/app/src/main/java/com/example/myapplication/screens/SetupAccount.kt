@@ -38,6 +38,8 @@ fun SetupAccount(
     var confirmPassword by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // An email the server already has an account for; blocks re-sending it until it's changed.
+    var takenEmail by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -45,7 +47,9 @@ fun SetupAccount(
     val focusManager = LocalFocusManager.current
 
     fun nameError() = Validators.name(name, "Full name")
+    fun normalizedEmail() = email.trim().lowercase()
     fun emailError() = Validators.email(email)
+        ?: "An account with this email already exists".takeIf { normalizedEmail() == takenEmail }
     fun passwordError() = Validators.newPassword(password)
     fun confirmError() = Validators.confirmPassword(password, confirmPassword)
 
@@ -61,13 +65,14 @@ fun SetupAccount(
                 val auth = RetrofitClient.api.register(
                     RegisterRequest(
                         name = name.trim(),
-                        email = email.trim(),
+                        email = normalizedEmail(),
                         password = password
                     )
                 )
                 onSignUpSuccess(auth)
             } catch (e: Exception) {
                 Log.e("AUTH_ERROR", "Register failed", e)
+                if (e is retrofit2.HttpException && e.code() == 409) takenEmail = normalizedEmail()
                 error = friendlyAuthError(e, signUp = true)
             } finally {
                 loading = false
@@ -137,7 +142,13 @@ fun SetupAccount(
                 )
 
                 Spacer(Modifier.height(Dimens.SectionGap))
-                error?.let { FormErrorBanner(it) }
+                error?.let {
+                    FormErrorBanner(
+                        it,
+                        actionLabel = "Sign in instead".takeIf { takenEmail != null && normalizedEmail() == takenEmail },
+                        onAction = onNavigateToSignIn
+                    )
+                }
                 PrimaryButton("Create account", onClick = ::submit, loading = loading)
 
                 OrDivider()

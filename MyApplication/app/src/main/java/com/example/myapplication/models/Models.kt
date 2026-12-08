@@ -1,4 +1,4 @@
-package com.example.myapplication.api_service
+package com.example.myapplication.models
 
 import com.google.gson.annotations.SerializedName
 
@@ -33,9 +33,23 @@ data class DeviceDto(
     val status: String,
     @SerializedName("battery_level") val batteryLevel: Int?,
     @SerializedName("last_location") val lastLocation: String?,
-    @SerializedName("last_seen_at") val lastSeenAt: String?
+    @SerializedName("last_seen_at") val lastSeenAt: String?,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @SerializedName("location_updated_at") val locationUpdatedAt: String? = null
 ) {
     val isOnline get() = status == "online"
+
+    /** Last GPS fix from the glasses, or null if they have never sent one. */
+    val position: GeoPoint? get() = GeoPoint.of(latitude, longitude)
+}
+
+/** A latitude/longitude pair from the API, kept free of Maps SDK types. */
+data class GeoPoint(val latitude: Double, val longitude: Double) {
+    companion object {
+        fun of(latitude: Double?, longitude: Double?): GeoPoint? =
+            if (latitude != null && longitude != null) GeoPoint(latitude, longitude) else null
+    }
 }
 
 data class TripSummaryDto(val id: Int, val title: String, val status: String, val progress: Int)
@@ -69,15 +83,46 @@ data class TripDto(
     @SerializedName("eta_minutes") val etaMinutes: Int?,
     val description: String?,
     @SerializedName("created_at") val createdAt: String,
-    @SerializedName("updated_at") val updatedAt: String
+    @SerializedName("updated_at") val updatedAt: String,
+    /** The glasses of the person on this trip, with their live position. */
+    val device: DeviceDto? = null,
+    @SerializedName("started_at") val startedAt: String? = null,
+    @SerializedName("arrived_at") val arrivedAt: String? = null,
+    /** How long the trip took, once completed. */
+    @SerializedName("duration_seconds") val durationSeconds: Int? = null,
+    /** Average time of this person's earlier trips to the same place. */
+    @SerializedName("typical_minutes") val typicalMinutes: Int? = null,
+    @SerializedName("start_latitude") val startLatitude: Double? = null,
+    @SerializedName("start_longitude") val startLongitude: Double? = null,
+    @SerializedName("destination_latitude") val destinationLatitude: Double? = null,
+    @SerializedName("destination_longitude") val destinationLongitude: Double? = null,
+    /** The path walked so far (only on the single-trip endpoint). */
+    val path: List<TripPointDto>? = null
+) {
+    val destination: GeoPoint? get() = GeoPoint.of(destinationLatitude, destinationLongitude)
+    val start: GeoPoint? get() = GeoPoint.of(startLatitude, startLongitude)
+}
+
+data class TripPointDto(
+    val latitude: Double,
+    val longitude: Double,
+    @SerializedName("recorded_at") val recordedAt: String
 )
 
-data class TripRequest(val title: String, val location: String, val description: String? = null)
+data class TripRequest(
+    val title: String,
+    val location: String,
+    val description: String? = null,
+    @SerializedName("destination_latitude") val destinationLatitude: Double? = null,
+    @SerializedName("destination_longitude") val destinationLongitude: Double? = null
+)
 
 data class TripUpdate(
     val status: String? = null,
     val progress: Int? = null,
-    @SerializedName("eta_minutes") val etaMinutes: Int? = null
+    @SerializedName("eta_minutes") val etaMinutes: Int? = null,
+    @SerializedName("destination_latitude") val destinationLatitude: Double? = null,
+    @SerializedName("destination_longitude") val destinationLongitude: Double? = null
 )
 
 data class AlertDto(
@@ -91,9 +136,12 @@ data class AlertDto(
     @SerializedName("image_url") val imageUrl: String?,
     @SerializedName("location_detected") val locationDetected: String?,
     @SerializedName("is_read") val isRead: Boolean,
-    @SerializedName("created_at") val createdAt: String
+    @SerializedName("created_at") val createdAt: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null
 ) {
     val isCritical get() = severity == "critical"
+    val position: GeoPoint? get() = GeoPoint.of(latitude, longitude)
 }
 
 data class AlertUpdate(val status: String)
