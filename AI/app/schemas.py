@@ -241,3 +241,14 @@ class DeviceTripProgressIn(_GpsFix):
 
 class DeviceMessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
+
+
+class ChatAIRequest(_GpsFix):
+    """A spoken question from the glasses, as text, with an optional camera picture."""
+    message: str = Field(min_length=1, max_length=2000)
+    image_base64: str | None = Field(None, max_length=8_000_000)
+    location: str | None = Field(None, max_length=100)   # place name, if the glasses know it
+
+
+class ChatAIResponse(BaseModel):
+    reply: str                     # what the glasses read aloud

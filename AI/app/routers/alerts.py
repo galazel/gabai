@@ -63,3 +63,5 @@ def alert_conversation(alert_id: int, user: User = Depends(get_current_user), db
     conv = get_or_create_conversation(db, "emergency", alert.person_id, alert_id=alert.id)
     return schemas.ConversationOut(id=conv.id, type=conv.type, person_id=alert.person_id,
                                    title=f"{alert.person.full_name} · Emergency")
+
+

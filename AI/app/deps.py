@@ -81,7 +81,6 @@ def conversation_for_user(db: Session, user: User, conversation_id: int) -> Conv
 def user_person_ids(db: Session, user: User) -> list[int]:
     return [pid for (pid,) in db.query(UserPerson.person_id).filter(UserPerson.user_id == user.id)]
 
-
 # ---------------------------------------------------------------- builders
 
 def _aware(dt: datetime | None) -> datetime | None:

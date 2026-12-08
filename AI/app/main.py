@@ -9,7 +9,7 @@ from app import auth
 from app.database import engine, Base, get_db
 from app.deps import email_taken_message, find_user_by_email, normalize_email
 from app.models import User
-from app.routers import alerts, conversations, devices, persons, trips, users
+from app.routers import alerts, conversations, devices, persons, trips, users, ai_conversations
 
 # Create any missing tables (users, persons, user_persons, person_devices, planned_trips,
 # emergency_alerts, conversations, messages). Existing tables and data are left alone.
@@ -43,7 +43,7 @@ except Exception as exc:  # e.g. existing rows that differ only by case
 
 app = FastAPI(title="GABAI API")
 
-for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router):
+for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router, ai_conversations.router):
     app.include_router(r)
 
 # Photos sent by the glasses with an alert are stored here and served at /uploads/...
