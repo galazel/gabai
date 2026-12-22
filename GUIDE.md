@@ -37,6 +37,45 @@ Example, a message from the guardian:
 3. The wearer holds the talk button and says "yes", and the glasses read it.
 4. The wearer can then say "tell Mama I'm on my way", and the guardian receives it.
 
+## What the wearer can ask
+
+The AI on the server has 16 tools (in `AI/app/tools.py`) and picks the right one from what the wearer says. The firmware
+doesn't call them: it only sends the voice and picture, and plays the answer.
+
+| Tool | What it does | Example |
+|---|---|---|
+| **Seeing** | | |
+| `take_picture` | Describes what the camera sees | "What is this?" |
+| `read_text` | Reads signs, labels, menus and expiry dates | "Read this for me" |
+| `identify_money` | Names peso notes and coins, and the total | "How much is this?" |
+| `detect_obstacles` | Lists obstacles ahead with estimated distances | "Is the way clear?" |
+| **Location** | | |
+| `get_current_location` | Says the street or place | "Where am I?" |
+| `get_directions` | Gives walking directions | "How do I get to school?" |
+| **Guardian** | | |
+| `read_messages` | Reads new messages aloud | "Yes, read it" |
+| `message_back_the_guardian` | Sends a message to the guardian | "Tell Mama I'm at school" |
+| `call_guardian` | Asks the guardian to phone the wearer | "Call Mama" |
+| `send_emergency_alert` | Sends an alert, with the location and picture if available | "Help, I fell" |
+| **Reminders** | | |
+| `set_reminder` | Sets a one-time or daily reminder | "Remind me to take my medicine at 8" |
+| `list_reminders` | Lists upcoming reminders | "What are my reminders?" |
+| `cancel_reminder` | Cancels a reminder | "Cancel the medicine reminder" |
+| **Other** | | |
+| `get_weather` | Gives the weather for today and tomorrow | "Will it rain?" |
+| `check_battery` | Says the battery level | "How much battery is left?" |
+| `set_volume` | Changes how loud the glasses speak | "Speak louder" |
+
+What these need from the glasses:
+
+- **Seeing:** a picture sent with every question. The tools can't turn the camera on.
+- **Location:** the GPS position. Weather can use the person's home address instead.
+- **Battery:** the level sent with the status every 60 seconds.
+- **Volume:** play sound at the volume the server sends back.
+
+The glasses can't make phone calls, so `call_guardian` only notifies the guardian. The repeat button and the 3-second
+emergency hold don't use the AI.
+
 ## What the glasses must do
 
 | When | The glasses |
