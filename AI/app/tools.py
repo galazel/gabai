@@ -16,7 +16,7 @@ from typing import Literal
 from fastapi import HTTPException
 from langchain.tools import ToolRuntime, tool
 
-from app import emergency, inbox, places
+from app import emergency, inbox, places, walking
 from app.database import SessionLocal
 from app.deps import _aware, trip_destination
 from app.models import EmergencyAlert, PersonDevice, PlannedTrip, Reminder
@@ -117,6 +117,36 @@ def detect_obstacles(runtime: Runtime) -> str:
                           "Never promise that the way or a road is safe; remind the user to check with their cane.")
 
 
+@tool(parse_docstring=True)
+def start_walking_mode(runtime: Runtime, minutes: int = walking.DEFAULT_MINUTES) -> str:
+    """Start warning the user by itself about dangers ahead: holes, steps, vehicles, poles.
+
+    Call this when the user asks to be warned or guided while walking, says they are going
+    to walk, or says "start walking mode". Call it again to keep it on for longer.
+
+    Args:
+        minutes: how long to keep it on, from 1 to 60. Only change it if the user says how long.
+    """
+    with SessionLocal() as db:
+        minutes = walking.turn_on(db, _device(db, runtime), minutes)
+    return (f"Walking mode is on for {minutes} minutes. Tell the user that, and that warnings can come late or miss "
+            "something, so they must keep using their cane.")
+
+
+@tool(parse_docstring=True)
+def stop_walking_mode(runtime: Runtime) -> str:
+    """Stop the warnings about dangers ahead.
+
+    Call this when the user says "stop walking mode", or that they have arrived or sat down
+    while walking mode is on.
+    """
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        was_on = walking.is_on(device)
+        walking.turn_off(db, device)
+    return "Walking mode is off." if was_on else "Walking mode was already off."
+
+
 # ---------------------------------------------------------------- location and trips
 
 @tool(parse_docstring=True)
@@ -189,7 +219,8 @@ def read_messages(runtime: Runtime) -> str:
     """Get the messages from the guardian (parent or carer) that the user hasn't heard yet.
 
     Call this when the user says yes after being told they have a message, or asks if there
-    are messages or what their guardian said. Do not call it if the user says no.
+    are new messages. Do not call it if the user says no. For messages they already heard,
+    call read_old_messages instead.
     """
     with SessionLocal() as db:
         taken = inbox.read_waiting(db, _device(db, runtime).person_id)
@@ -199,6 +230,26 @@ def read_messages(runtime: Runtime) -> str:
     lines = [f'{sender} at {inbox.spoken_time(when)}: "{text}"' for _, sender, text, when in taken]
     return ("Read these to the user word for word, saying who each is from, then ask if they want to reply.\n"
             + "\n".join(lines))
+
+
+@tool(parse_docstring=True)
+def read_old_messages(runtime: Runtime, count: int = 5) -> str:
+    """Get the last messages from the guardian (parent or carer) that the user has already heard.
+
+    Call this when the user wants to hear an earlier message again or asks about one, e.g.
+    "what did mom say earlier?" or "what time did she say?". It does not include new messages.
+
+    Args:
+        count: how many of the latest messages to look at, from 1 to 20. Use more to find an
+            older one.
+    """
+    with SessionLocal() as db:
+        found = inbox.heard_messages(db, _device(db, runtime).person_id, max(1, min(20, count)))
+    if not found:
+        return "There are no earlier messages."
+    lines = [f'{sender}, {inbox.spoken_time(when)}: "{text}"' for sender, text, when in found]
+    return ("Earlier messages, oldest first. Tell the user only the ones they asked about, word for word, "
+            "with who sent each and when.\n" + "\n".join(lines))
 
 
 @tool(parse_docstring=True)
@@ -391,9 +442,12 @@ tools = [
     read_text,
     identify_money,
     detect_obstacles,
+    start_walking_mode,
+    stop_walking_mode,
     get_current_location,
     get_directions,
     read_messages,
+    read_old_messages,
     message_back_the_guardian,
     call_guardian,
     send_emergency_alert,

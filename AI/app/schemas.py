@@ -229,6 +229,8 @@ class DeviceStatusIn(_GpsFix):
 class DeviceStatusOut(BaseModel):
     volume: int               # 0-100, how loud the glasses should speak
     waiting_messages: int     # guardian messages not read aloud yet
+    walking: bool             # walking mode is on: send a picture to /look every look_seconds
+    look_seconds: int
 
 
 class DeviceAlertIn(_GpsFix):
@@ -270,6 +272,11 @@ class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
     _s = field_validator("text", mode="before")(_strip)
+
+
+class WalkingIn(BaseModel):
+    on: bool
+    minutes: int = Field(15, ge=1, le=60)
 
 
 class ListenResponse(BaseModel):

@@ -50,8 +50,8 @@ For the charging case:
 Wire the charging case and the pogo pins as in the manuscript's circuit diagrams (Figures 1 and 2). Those don't show the GPS
 module or the 220k resistors yet. The case only charges the glasses; the firmware does nothing with it.
 
-There is no distance sensor. Obstacle distances are the AI's estimates from the picture, and only when asked, so
-the glasses don't warn by themselves.
+There is no distance sensor. Obstacle distances are the AI's estimates from the picture. The glasses only warn by themselves
+in walking mode (section 3), which can be late or miss something, so the wearer always needs their cane.
 
 The QR label holds only the code as text: letters, numbers and dashes, 4 to 64 characters. Any QR generator can make it.
 The same code goes into the firmware. To use another code later, tap **Change** on the person's profile and scan it.
@@ -129,7 +129,7 @@ From the `AI` folder:
   `MyApplication/app/.env`, then rebuild the app. It can change when you change networks.
 
 Settings in `AI/.env`: `OPEN_ROUTER_KEY` (required), and optionally `AI_MODEL`, `STT_MODEL`, `TTS_MODEL`,
-`TTS_VOICE`, `IDLE_AFTER_SECONDS` (120), `LOCAL_TIMEZONE` (Asia/Manila) and `DEVICE_API_KEY` (if set,
+`TTS_VOICE`, `WALK_MODEL` (a faster model for walking mode), `WALK_LOOK_SECONDS` (3), `IDLE_AFTER_SECONDS` (120), `LOCAL_TIMEZONE` (Asia/Manila) and `DEVICE_API_KEY` (if set,
 send it from the glasses in an `X-Device-Key` header; without it, anyone on the network who knows the
 code can act as the glasses).
 
@@ -142,7 +142,8 @@ Pair a code in the app (any text of 4 or more characters, e.g. `GABAI-7F3K2`), t
 ```
 
 Type what the wearer would say. Send a message from the app and it will announce it. `/sos folder` presses the
-emergency button and sends the JPEGs in that folder as the live photo.
+emergency button and sends the JPEGs in that folder as the live photo. `/walk folder` turns walking mode on and sends the
+JPEGs one by one.
 
 ## 3. What the firmware must do
 
@@ -156,6 +157,7 @@ emergency button and sends the JPEGs in that folder as the live photo.
 | Repeat button held 3 seconds | `POST /api/devices/CODE/alerts` | Emergency, works without the AI. Keep the `alert_id` from the reply |
 | Right after that | `POST /api/devices/CODE/alerts/ALERT_ID/live-photo` | The pictures around the emergency |
 | Every 60 seconds | `POST /api/devices/CODE/status` | Set the volume from the reply |
+| Walking mode is on | `POST /api/ai_conversations/CODE/look` | `204`: stay quiet. `200`: a warning, play the WAV at once |
 
 **Talk.** When the button goes down, take a JPEG and start recording. When it comes up, send both.
 Always send the picture: that is how "What is this?" works. The body is `multipart/form-data`:
@@ -192,8 +194,23 @@ I2S speaker driver. `X-Volume` (0-100) is how loud to play; the MAX98357A has no
 multiply the samples. If something goes wrong the WAV says so, and `X-Error` holds the reason.
 
 **Idle.** `/announcement` replies carry `X-Check-Seconds`: how long to wait before asking again (5, or 15
-after two quiet minutes, when `X-Idle` is `1`). Keep the microphone and camera off while idle. These
+after two quiet minutes, when `X-Idle` is `1`). Keep the microphone and camera off while idle (in walking mode the camera stays on). These
 checks never use the AI. Don't ask while recording or playing.
+
+**Walking mode.** The wearer says "start walking mode" and is then warned about holes, steps, vehicles and poles without
+asking. It turns itself off after 15 minutes, or when they say "stop walking mode".
+
+1. Every WAV reply, and every `204` from `/announcement` and `/look`, carries `X-Walking` (`1` is on) and `X-Look-Seconds` (3). `status` has the same
+   as `walking` and `look_seconds`. Follow the newest one.
+2. While it is on, send a new JPEG to `/look` every `X-Look-Seconds`, as `multipart/form-data` with one part named `image`.
+   640x480 is enough and faster to send. Send the next picture only after the last one is answered.
+3. `200`: stop anything else that is playing and play this at once. `204`: say nothing. It does **not** mean the way is safe.
+4. No answer within 10 seconds, or no Wi-Fi: **beep three times**, and again every 30 seconds until it works. The server can't
+   tell the wearer when it can't be reached, and silence would sound like "the way is clear".
+5. Pause it while the talk button is held, while an answer is playing, and during an emergency. Keep asking `/announcement`.
+
+The camera must point slightly down, so the ground about 1 to 5 metres ahead is in the picture. It uses much more battery.
+For testing without the AI key or voice: `POST /api/ai_conversations/CODE/walking` with `{"on": true, "minutes": 5}`.
 
 **Emergency.** Like a Live Photo, the app shows the moments before and after, not only one picture:
 
@@ -216,7 +233,7 @@ the person. The alert doesn't wait for it.
 {"battery_level": 87, "latitude": 10.3236, "longitude": 123.9420}
 ```
 
-`status` answers `{"volume": 60, "waiting_messages": 0}`.
+`status` answers `{"volume": 60, "waiting_messages": 0, "walking": false, "look_seconds": 3}`.
 
 ## 4. Build one part at a time
 
@@ -228,6 +245,7 @@ the person. The alert doesn't wait for it.
 5. **Emergency:** hold the repeat button, and check that the alert reaches the phone before the pictures do.
 6. **Everything:** button, recording and picture together, then `/announcement`.
 7. **Battery level and GPS**, sent with `status`.
+8. **Walking mode:** indoors first, with a box on the floor. Then turn off the Wi-Fi and check that the glasses beep.
 
 Interactive pages for trying each request: `http://localhost:8000/docs`
 

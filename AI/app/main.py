@@ -18,7 +18,8 @@ Base.metadata.create_all(bind=engine)
 _NEW_COLUMNS = {
     "users": {"phone": "VARCHAR"},
     "person_devices": {"latitude": "FLOAT", "longitude": "FLOAT",
-                       "location_updated_at": "TIMESTAMP WITH TIME ZONE", "volume": "INTEGER"},
+                       "location_updated_at": "TIMESTAMP WITH TIME ZONE", "volume": "INTEGER",
+                       "walking_until": "TIMESTAMP WITH TIME ZONE"},
     "messages": {"heard_at": "TIMESTAMP WITH TIME ZONE", "announced_at": "TIMESTAMP WITH TIME ZONE"},
     "emergency_alerts": {"latitude": "FLOAT", "longitude": "FLOAT", "live_photo": "TEXT",
                          "ai_explanation": "TEXT"},
