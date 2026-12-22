@@ -81,6 +81,39 @@ A suggested layout that has **not been tried on a real board yet**: check it aga
 - The 5V pin only has power while USB is plugged in, so don't run parts from it.
 - Connect every GND together. Check the battery's polarity before plugging it in.
 
+## Set it up on your own laptop
+
+Do this once, to build and test the glasses without the team's laptop. You need Windows, Git and Python 3.13. The repo has no
+ESP32 firmware: you write that, following section 3.
+
+1. Get the project and install it:
+
+   ```powershell
+   git clone https://github.com/galazel/gabai.git
+   cd gabai\AI
+   python -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+2. Create a file named `.env` in the `AI` folder. The first line keeps the data in a simple file, so PostgreSQL isn't needed:
+
+   ```
+   DB_CONNECTION=sqlite:///./gabai.db
+   JWT_SECRET=type-any-long-random-text-here-at-least-32-characters
+   OPEN_ROUTER_KEY=your-own-openrouter-key
+   ```
+
+   You can leave out `OPEN_ROUTER_KEY` at first; only the microphone and camera steps need it. Don't commit `.env` or `gabai.db`.
+
+3. Start the server (section 1), then pair a test code at `http://localhost:8000/docs`. No phone is needed:
+   1. Run `POST /api/auth/register` and copy the `access_token` it returns.
+   2. Click **Authorize** and paste it.
+   3. Run `POST /api/persons` with any name, relationship and address. Note the `id`.
+   4. Run `POST /api/persons/{person_id}/device` with that `id` and the code `GABAI-SAMPLE1`.
+
+Use your own laptop's address and `GABAI-SAMPLE1` in the firmware, and wherever this guide shows another address or code. Your
+data stays on your laptop and won't show in the team's app. When the parts are combined, change the server address and the code.
+
 ## 1. Start the server
 
 From the `AI` folder:
