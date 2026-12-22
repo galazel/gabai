@@ -3,7 +3,8 @@ The eyeglass voice assistant.
 
 The glasses record what the wearer says while the button is held, take a picture, and send both
 to /voice. The answer is a WAV to play. While idle they ask /announcement every few seconds for
-anything to say by themselves (new messages, reminders).
+anything to say by themselves (new messages, reminders). In walking mode they also send a
+picture to /look every few seconds and play the warnings.
 
 They identify themselves like the other device endpoints: the code printed on them, plus
 X-Device-Key when DEVICE_API_KEY is set.
@@ -18,7 +19,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app import ai, inbox, schemas, speech
+from app import ai, inbox, schemas, speech, walking
 from app.database import get_db
 from app.models import PersonDevice
 from app.routers.devices import MAX_IMAGE_BYTES, NORMAL_VOLUME, _record_fix, paired_device, read_frames
@@ -54,10 +55,10 @@ def _check_in(db: Session, device: PersonDevice, fix: schemas._GpsFix | None = N
     db.commit()
 
 
-def _spoken(db: Session, device_id: int, text: str, **headers: str) -> Response:
+def _spoken(db: Session, device_id: int, text: str, fast: bool = False, **headers: str) -> Response:
     """Text as a WAV for the glasses, with the words and the volume in the headers."""
     try:
-        audio = speech.speak(text)
+        audio = speech.speak_fast(text) if fast else speech.speak(text)
     except speech.SpeechError as exc:
         log.error("Nothing could read the reply aloud: %s", exc)
         raise HTTPException(status_code=502, detail="The reply couldn't be turned into speech")
@@ -68,11 +69,17 @@ def _spoken(db: Session, device_id: int, text: str, **headers: str) -> Response:
 
 def _audio(db: Session, device_id: int, audio: bytes, **headers: str) -> Response:
     db.expire_all()      # a tool may just have changed the volume
-    volume = db.get(PersonDevice, device_id).volume
+    device = db.get(PersonDevice, device_id)
+    volume = device.volume
     # Header values must be plain ASCII, so the words are percent-encoded.
     extra = {name.replace("_", "-"): quote(value) for name, value in headers.items() if value}
     return Response(audio, media_type="audio/wav",
-                    headers={"X-Volume": str(NORMAL_VOLUME if volume is None else volume), **extra})
+                    headers={"X-Volume": str(NORMAL_VOLUME if volume is None else volume), **_walking(device), **extra})
+
+
+def _walking(device: PersonDevice) -> dict[str, str]:
+    """Tells the glasses, in every reply, whether to send pictures to /look and how often."""
+    return {"X-Walking": str(int(walking.is_on(device))), "X-Look-Seconds": str(walking.LOOK_SECONDS)}
 
 
 def _read_upload(upload: UploadFile | None, limit: int, what: str) -> bytes | None:
@@ -146,13 +153,47 @@ def next_announcement(device: PersonDevice = Depends(paired_device), db: Session
     """
     device_id, person_id = device.id, device.person_id
     _check_in(db, device)
-    text = inbox.next_announcement(db, person_id)
-    if text is None:
-        idle = ai.is_idle(device_id)
-        return Response(status_code=204, headers={
+    parts = [walking.ended_message(db, device), inbox.next_announcement(db, person_id)]
+    text = " ".join(part for part in parts if part)
+    if not text:
+        idle = ai.is_idle(device_id) and not walking.is_on(device)
+        return Response(status_code=204, headers=_walking(device) | {
             "X-Idle": str(int(idle)), "X-Check-Seconds": str(IDLE_CHECK_SECONDS if idle else CHECK_SECONDS)})
     ai.note_announcement(device_id, text)
     return _spoken(db, device_id, text)
+
+
+@router.post("/{device_code}/look", response_class=Response,
+             responses={200: {"content": {"audio/wav": {}}, "description": "A warning: play it at once"},
+                        204: {"description": "Nothing to say"}})
+def look_ahead(image: UploadFile = File(description="JPEG from the camera, taken just now"),
+               device: PersonDevice = Depends(paired_device), db: Session = Depends(get_db)):
+    """
+    Walking mode: check one picture for dangers. Send one every X-Look-Seconds while X-Walking is 1,
+    the next only after this one is answered. 200 is a warning, or the news that the way can't be
+    checked. 204 means stay quiet; it never means that the way is safe. When walking mode is off,
+    the AI isn't used.
+    """
+    device_id = device.id
+    _check_in(db, device)
+    if not walking.is_on(device):
+        ended = walking.ended_message(db, device)
+        return _spoken(db, device_id, ended, fast=True) if ended else Response(status_code=204, headers=_walking(device))
+    picture = _read_upload(image, MAX_IMAGE_BYTES, "picture")
+    if picture is None:
+        raise HTTPException(status_code=422, detail="The picture is empty")
+    db.rollback()        # give the database connection back while the AI looks
+    try:
+        text = walking.look(device_id, ai._image_block(base64.b64encode(picture).decode()))
+    except AIUnavailable as exc:
+        log.error("Walking mode turned off: %s", exc)
+        walking.turn_off(db, device)
+        return _spoken(db, device_id, walking.NOT_SET_UP, fast=True, X_Error=str(exc))
+    db.expire_all()      # it may have been turned off while the AI was looking
+    device = db.get(PersonDevice, device_id)
+    if text is None or device.walking_until is None:
+        return Response(status_code=204, headers=_walking(device))
+    return _spoken(db, device_id, text, fast=True)
 
 
 @router.get("/{device_code}/repeat", response_class=Response,
@@ -174,6 +215,17 @@ def test_speaker(data: schemas.SpeakRequest, device: PersonDevice = Depends(pair
                  db: Session = Depends(get_db)):
     """Speaker test: any text as a WAV."""
     return _spoken(db, device.id, data.text)
+
+
+@router.post("/{device_code}/walking", status_code=204)
+def set_walking_mode(data: schemas.WalkingIn, device: PersonDevice = Depends(paired_device),
+                     db: Session = Depends(get_db)):
+    """Walking mode test: turn it on or off without asking by voice."""
+    if data.on:
+        walking.turn_on(db, device, data.minutes)
+    else:
+        walking.turn_off(db, device)
+    return Response(status_code=204, headers=_walking(device))
 
 
 @router.post("/{device_code}/listen", response_model=schemas.ListenResponse)

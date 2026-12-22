@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from sqlalchemy.orm import Session, object_session
 
-from app import emergency, inbox, schemas
+from app import emergency, inbox, schemas, walking
 from app.database import get_db
 from app.models import EmergencyAlert, PersonDevice, PlannedTrip, TripPoint
 from app.deps import apply_trip_status, record_trip_point, track_trip
@@ -106,7 +106,8 @@ def report_status(data: schemas.DeviceStatusIn, device: PersonDevice = Depends(p
     device.last_seen_at = now
     db.commit()
     return schemas.DeviceStatusOut(volume=NORMAL_VOLUME if device.volume is None else device.volume,
-                                   waiting_messages=len(inbox.waiting_messages(db, device.person_id)))
+                                   waiting_messages=len(inbox.waiting_messages(db, device.person_id)),
+                                   walking=walking.is_on(device), look_seconds=walking.LOOK_SECONDS)
 
 
 @router.post("/{device_code}/alerts", status_code=201)

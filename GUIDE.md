@@ -39,7 +39,7 @@ Example, a message from the guardian:
 
 ## What the wearer can ask
 
-The AI on the server has 16 tools (in `AI/app/tools.py`) and picks the right one from what the wearer says. The firmware
+The AI on the server has 19 tools (in `AI/app/tools.py`) and picks the right one from what the wearer says. The firmware
 doesn't call them: it only sends the voice and picture, and plays the answer.
 
 | Tool | What it does | Example |
@@ -49,11 +49,14 @@ doesn't call them: it only sends the voice and picture, and plays the answer.
 | `read_text` | Reads signs, labels, menus and expiry dates | "Read this for me" |
 | `identify_money` | Names peso notes and coins, and the total | "How much is this?" |
 | `detect_obstacles` | Lists obstacles ahead with estimated distances | "Is the way clear?" |
+| `start_walking_mode` | Warns about holes, steps, vehicles and poles without being asked | "Start walking mode" |
+| `stop_walking_mode` | Stops those warnings | "Stop walking mode" |
 | **Location** | | |
 | `get_current_location` | Says the street or place | "Where am I?" |
 | `get_directions` | Gives walking directions | "How do I get to school?" |
 | **Guardian** | | |
 | `read_messages` | Reads new messages aloud | "Yes, read it" |
+| `read_old_messages` | Repeats messages already heard | "What did Mama say earlier?" |
 | `message_back_the_guardian` | Sends a message to the guardian | "Tell Mama I'm at school" |
 | `call_guardian` | Asks the guardian to phone the wearer | "Call Mama" |
 | `send_emergency_alert` | Sends an alert, with the location and picture if available | "Help, I fell" |
@@ -69,6 +72,7 @@ doesn't call them: it only sends the voice and picture, and plays the answer.
 What these need from the glasses:
 
 - **Seeing:** a picture sent with every question. The tools can't turn the camera on.
+- **Walking mode:** a picture every few seconds while it is on. See [HARDWARE.md](HARDWARE.md#3-what-the-firmware-must-do).
 - **Location:** the GPS position. Weather can use the person's home address instead.
 - **Battery:** the level sent with the status every 60 seconds.
 - **Volume:** play sound at the volume the server sends back.
@@ -86,6 +90,7 @@ emergency hold don't use the AI.
 | Repeat button is tapped | Play the last answer again |
 | Repeat button is held for 3 seconds | Send the emergency alert at once, beep, then send 16 pictures (8 before, 8 after) |
 | Every 60 seconds | Send the battery level and location |
+| Walking mode is on | Send a picture every 3 seconds and play any warning at once. Beep if the server can't be reached |
 
 ## Part 1: Hardware (glasses)
 
@@ -105,7 +110,8 @@ Remember:
 - Use **2.4 GHz** Wi-Fi. The ESP32 can't see 5 GHz.
 - Turn on **OPI PSRAM** in the board settings, or the pictures and recording won't fit in memory.
 - Keep the Wi-Fi name and password, server address and glasses code together at the top of the firmware. They will change.
-- There is no distance sensor. The AI estimates distance from the picture, and only when asked.
+- There is no distance sensor. The AI estimates distance from the picture. Walking mode can be late or miss something, so the
+  wearer always needs their cane.
 - The charging case only charges the glasses. It needs no code.
 
 ## Part 2: Server and app
@@ -134,6 +140,7 @@ Never commit the `.env` files. They hold passwords and keys.
    - [ ] A message from the app is read aloud, and a spoken reply reaches the app
    - [ ] Holding the repeat button for 3 seconds sends an emergency with a live photo
    - [ ] Battery and location show in the app
+   - [ ] Walking mode warns about a box on the floor, and the glasses beep when the Wi-Fi is off
 
 ## If something doesn't work
 

@@ -28,6 +28,9 @@ HELP = """Type what the wearer says and press Enter. Also:
   /repeat            the repeat button
   /sos folder        the emergency button, then the JPEGs in this folder as its live photo
                      (/sos alone: the /image picture, or none)
+  /walk folder       turn walking mode on and send the JPEGs in this folder one by one, as if
+                     walking (/walk alone: off). Saying "start walking mode" works too; it
+                     then sends the /image picture
   /quit"""
 
 
@@ -38,8 +41,50 @@ class FakeGlasses:
         self.device, self.assistant = f"/api/devices/{code}", f"/api/ai_conversations/{code}"
         self.quiet = quiet
         self.busy = threading.Lock()      # like the real glasses: one thing at a time
+        self.walking, self.look_seconds = False, 3
+        self.pictures: list[Path] = []    # what the camera "sees" while walking
+
+    def note(self, response: httpx.Response) -> None:
+        """Every reply says whether walking mode is on."""
+        on = response.headers.get("x-walking", str(int(self.walking))) == "1"
+        self.look_seconds = int(response.headers.get("x-look-seconds", self.look_seconds))
+        if on != self.walking:
+            self.walking = on
+            print(f"\n  (walking mode {'on' if on else 'off'})")
+            if on and not self.pictures:
+                print("  (no pictures to send: use /walk folder or /image photo.jpg)")
+
+    def walk(self, folder: str | None) -> None:
+        pictures = sorted(Path(folder).glob("*.jpg")) if folder else []
+        if folder and not pictures:
+            print("  no .jpg pictures in that folder")
+            return
+        self.pictures = pictures
+        with self.busy:
+            self.note(self.http.post(self.assistant + "/walking", json={"on": bool(folder)}))
+
+    def look(self) -> None:
+        """Walking mode: a picture every few seconds, the next only after the last is answered."""
+        step = 0
+        while True:
+            time.sleep(self.look_seconds)
+            if not self.walking or not self.pictures:
+                continue
+            picture = self.pictures[step % len(self.pictures)]
+            step += 1
+            try:
+                with self.busy:
+                    started = time.time()
+                    response = self.http.post(self.assistant + "/look",
+                                              files={"image": (picture.name, picture.read_bytes(), "image/jpeg")})
+                    print(f"\n  looked at {picture.name} ({time.time() - started:.1f} s)"
+                          + (": nothing to say" if response.status_code == 204 else ""))
+                    self.play(response)
+            except (httpx.HTTPError, OSError) as exc:
+                print(f"  [picture not checked: {type(exc).__name__}. Real glasses must beep here]")
 
     def play(self, response: httpx.Response) -> None:
+        self.note(response)
         if response.status_code == 204:
             return
         if response.status_code != 200:
@@ -90,6 +135,7 @@ class FakeGlasses:
                     if response.status_code == 200:
                         print()
                         self.play(response)
+                    self.note(response)
                     wait = int(response.headers.get("x-check-seconds", 5))
                     if response.headers.get("x-idle", "0") != idle:
                         idle = response.headers.get("x-idle", "0")
@@ -122,6 +168,7 @@ def main() -> None:
 
     print(HELP)
     threading.Thread(target=glasses.poll, daemon=True).start()
+    threading.Thread(target=glasses.look, daemon=True).start()
     image = None
     while True:
         try:
@@ -133,11 +180,14 @@ def main() -> None:
         try:
             if line.startswith("/image"):
                 image = line[6:].strip().strip('"') or None
+                glasses.pictures = [Path(image)] if image else []
                 print(f"  picture: {image or 'none'}")
             elif line == "/repeat":
                 glasses.play(glasses.http.get(glasses.assistant + "/repeat"))
             elif line.split(" ")[0] == "/sos":
                 glasses.sos(line[4:].strip().strip('"') or None, image)
+            elif line.split(" ")[0] == "/walk":
+                glasses.walk(line[5:].strip().strip('"') or None)
             elif line:
                 glasses.ask(line, image)
         except (httpx.HTTPError, OSError) as exc:

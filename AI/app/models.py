@@ -69,6 +69,7 @@ class PersonDevice(Base):
     location_updated_at = Column(DateTime(timezone=True), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
     volume = Column(Integer, nullable=True)                          # 0-100, set by voice; null = normal
+    walking_until = Column(DateTime(timezone=True), nullable=True)   # walking mode is on until then; null = off
     paired_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     person = relationship("Person", back_populates="device")

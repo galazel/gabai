@@ -25,13 +25,15 @@ def now_utc() -> datetime:
 
 
 def spoken_time(moment: datetime) -> str:
-    """"8:00 AM", "tomorrow at 8:00 AM" or "Friday, December 25 at 8:00 AM", in local time."""
+    """"8:00 AM", "yesterday at 8:00 AM" or "Friday, December 25 at 8:00 AM", in local time."""
     local, today = _aware(moment).astimezone(LOCAL_TZ), datetime.now(LOCAL_TZ).date()
     clock = local.strftime("%I:%M %p").lstrip("0")
     if local.date() == today:
         return clock
     if local.date() == today + timedelta(days=1):
         return f"tomorrow at {clock}"
+    if local.date() == today - timedelta(days=1):
+        return f"yesterday at {clock}"
     return f"{local.strftime('%A, %B')} {local.day} at {clock}"
 
 
@@ -71,6 +73,16 @@ def read_waiting(db: Session, person_id: int) -> list[tuple[int, str, str, datet
         m.announced_at = m.announced_at or now
     db.commit()
     return taken
+
+
+def heard_messages(db: Session, person_id: int, count: int) -> list[tuple[str, str, datetime]]:
+    """The last messages from guardians that were already read aloud (sender, text, time), oldest first."""
+    messages = (
+        db.query(Message).join(Conversation)
+        .filter(Conversation.person_id == person_id, Message.sender_id.isnot(None), Message.heard_at.isnot(None))
+        .order_by(Message.id.desc()).limit(count).all()
+    )
+    return [(_sender(m), m.content, _aware(m.created_at)) for m in reversed(messages)]
 
 
 def mark_unheard(db: Session, message_ids: list[int]) -> None:
