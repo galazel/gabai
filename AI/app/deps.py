@@ -1,4 +1,5 @@
 """Shared dependencies: the signed-in user, access checks and response builders."""
+import json
 import math
 import os
 from datetime import datetime, timedelta, timezone
@@ -255,7 +256,10 @@ def trip_out(trip: PlannedTrip, detail: bool = False) -> schemas.TripOut:
 
 
 def alert_out(alert: EmergencyAlert) -> schemas.AlertOut:
+    live = json.loads(alert.live_photo) if alert.live_photo else {}
     return schemas.AlertOut(
+        live_frames=live.get("frames", []), live_frame_ms=live.get("frame_ms", 200),
+        ai_explanation=alert.ai_explanation,
         id=alert.id, person_id=alert.person_id, person_name=alert.person.full_name,
         status=alert.status, severity=alert.severity, title=alert.title,
         description=alert.description, image_url=alert.image_url,

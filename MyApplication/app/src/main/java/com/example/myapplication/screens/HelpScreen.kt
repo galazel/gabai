@@ -23,6 +23,12 @@ private val faqs = listOf(
         "Open a person's profile, tap Planned trips, then choose the trip you want to follow on the map.",
     "What should I do when I get an Emergency SOS?" to
         "Open the alert to see the photo and location, message them, and contact local emergency services if needed.",
+    "How do messages reach the glasses?" to
+        "The glasses say they have a message from you and ask whether to read it. The wearer can answer by voice, and you get a notification.",
+    "Why am I not getting notifications?" to
+        "Allow notifications for GABAI in your phone's Settings, and set its battery use to Unrestricted so alerts arrive with the screen off.",
+    "The app can't reach the server. What should I check?" to
+        "The phone and the GABAI server must be on the same Wi-Fi. On Android 17 and later, also allow Nearby devices or local network access for GABAI in Settings.",
     "Why does a device show Offline?" to
         "The glasses may be switched off, out of battery, or without an internet connection."
 )

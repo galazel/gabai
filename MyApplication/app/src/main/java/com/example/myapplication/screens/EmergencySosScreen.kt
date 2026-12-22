@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ImageNotSupported
 import androidx.compose.material.icons.filled.LocationOn
@@ -25,6 +26,7 @@ import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.*
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -38,6 +40,14 @@ fun EmergencySosScreen(
     val loader = rememberLoader(alertId) { RetrofitClient.api.getAlert(alertId) }
     var updating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // More pictures and the AI's explanation arrive a little after the alert.
+    LaunchedEffect(loader) {
+        while (true) {
+            delay(4_000)
+            if (!updating) loader.load(silent = true)
+        }
+    }
 
     fun setStatus(status: String) {
         updating = true
@@ -108,7 +118,11 @@ private fun AlertDetail(
 
         AppCard {
             val imageUrl = RetrofitClient.absoluteUrl(alert.imageUrl)
-            if (imageUrl != null) {
+            val frames = alert.liveFrames.orEmpty().mapNotNull { RetrofitClient.absoluteUrl(it) }
+            if (frames.size > 1) {
+                LivePhoto(frames, alert.liveFrameMs, still = imageUrl ?: frames.first())
+                Spacer(Modifier.height(Dimens.ItemGap))
+            } else if (imageUrl != null) {
                 SubcomposeAsyncImage(
                     model = imageUrl,
                     contentDescription = "Photo from the glasses",
@@ -119,15 +133,46 @@ private fun AlertDetail(
                 )
                 Spacer(Modifier.height(Dimens.ItemGap))
             }
-            Text(
-                alert.description?.takeIf { it.isNotBlank() } ?: "The glasses didn't send a description for this alert.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(Dimens.ItemGap))
-            HorizontalDivider(color = Line)
-            Spacer(Modifier.height(Dimens.ItemGap))
+            val description = alert.description?.takeIf { it.isNotBlank() }
+                ?: if (alert.hasPictures) null else "The glasses sent no picture or description with this alert."
+            if (description != null) {
+                Text(description, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Dimens.ItemGap))
+                HorizontalDivider(color = Line)
+                Spacer(Modifier.height(Dimens.ItemGap))
+            }
             DetailLine(Icons.Default.AccessTime, formatServerTime(alert.createdAt))
-            DetailLine(Icons.Default.LocationOn, alert.locationDetected?.takeIf { it.isNotBlank() } ?: "Location not reported")
+            DetailLine(Icons.Default.LocationOn, alert.locationDetected?.takeIf { it.isNotBlank() }
+                ?: if (alert.position != null) "Shown on the map below" else "Location not reported")
+        }
+
+        if (alert.hasPictures) {
+            // Explained within seconds; if it still isn't after two minutes, the AI couldn't be reached.
+            val waiting = (parseServerTime(alert.createdAt)?.time ?: 0L) > System.currentTimeMillis() - 120_000
+            Spacer(Modifier.height(Dimens.SectionGap))
+            SectionHeader("AI explanation")
+            Spacer(Modifier.height(Dimens.ItemGap))
+            AppCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Icons.Default.AutoAwesome, size = 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        alert.aiExplanation ?: if (waiting) "Looking at the pictures…"
+                        else "No explanation is available for this alert. Please check the pictures yourself.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (alert.aiExplanation != null) Ink else InkMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (alert.aiExplanation != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Written by AI from the pictures. It can be wrong, so check with $firstName.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSubtle
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(Dimens.SectionGap))

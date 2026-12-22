@@ -129,7 +129,7 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
                 messages.isEmpty() -> EmptyState(
                     icon = Icons.Default.ChatBubbleOutline,
                     title = "No messages yet",
-                    message = "Messages you send are read out on the glasses. Replies from the glasses show up here."
+                    message = "The glasses announce your message and read it when asked. Replies show up here."
                 )
                 else -> LazyColumn(
                     state = listState,

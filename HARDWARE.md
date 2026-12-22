@@ -1,0 +1,202 @@
+# GABAI glasses: hardware guide
+
+## What the system does
+
+GABAI helps a blind person in everyday life and keeps their guardian informed. The wearer holds a button and
+talks; the glasses record the voice, take a picture and speak the answer. They can ask "What is this?", have signs
+and money read out, ask what is ahead, hear and answer the guardian's messages, ask for directions and the weather,
+set reminders, and call for help. In an emergency the guardian's phone shows a notification, a short live photo,
+the AI's explanation of it, and the place on a map.
+
+The ESP32 only records, takes pictures, plays sound and reads buttons. The server on the laptop
+does the listening, thinking and speaking.
+
+```
+glasses (ESP32) --Wi-Fi--> laptop (AI folder, port 8000) --internet--> AI
+                                   |
+                                   +--Wi-Fi--> guardian's phone (Gabai app)
+```
+
+## Hardware list
+
+| Qty | Part | For | Needed |
+|---|---|---|---|
+| 1 | Seeed XIAO ESP32-S3 **Sense**, with its Wi-Fi antenna | Main board; camera, microphone and PSRAM are included | Yes |
+| 1 | MAX98357A I2S amplifier | Drives the speaker | Yes |
+| 1 | Small speaker, 4-8 ohm, 1-3 W | Spoken replies | Yes |
+| 2 | Push buttons (momentary) | Talk, and Repeat/Emergency | Yes |
+| 1 | 3.7 V LiPo battery with a protection circuit; 500 mAh or more, as big as the frame can carry | Power; the XIAO charges it over USB-C | Yes |
+| 1 | Small slide switch, on the battery's + wire | Turning the glasses off | Yes |
+| 2 | 220k resistors | Measuring the battery | For the battery level |
+| 1 | GPS module with serial (UART) output, 3.3 V, e.g. NEO-6M | Location, live map, trips, directions | For anything with location |
+| 1 | Printed QR label with the glasses code, e.g. `GABAI-7F3K2` | Pairing with the app | Yes; the code can also be typed |
+| 1 | LED with its resistor | Shows on/charging | Yes |
+| 1 set | Hook-up wires and connectors, heat-shrink | Connecting it | Yes |
+| 1 | 3D-printed eyeglasses frame | Holds everything | Yes |
+
+For the charging case:
+
+| Qty | Part | For |
+|---|---|---|
+| 2 | Pogo pin charging modules | Contacts between the case and the glasses |
+| 5 | 1N5817 Schottky diodes | Keep USB and pogo-pin power from feeding back into each other |
+| 1 | Protected 18650 Li-ion battery with holder | Stores energy in the case |
+| 1 | IP5306 power bank charging module | Charges the case battery and supplies 5V to the pogo pins |
+| 1 | 6V solar panel | Backup charging |
+| 1 | 5V 2A solar regulator | Steady 5V from the panel |
+| 1 | Small slide switch | Turning the case on and off |
+| 1 | Foldable hard sunglasses case | Houses it all |
+
+Wire the charging case and the pogo pins as in the manuscript's circuit diagrams (Figures 1 and 2). Those don't show the GPS
+module or the 220k resistors yet. The case only charges the glasses; the firmware does nothing with it.
+
+There is no distance sensor. Obstacle distances are the AI's estimates from the picture, and only when asked, so
+the glasses don't warn by themselves.
+
+The QR label holds only the code as text: letters, numbers and dashes, 4 to 64 characters. Any QR generator can make it.
+The same code goes into the firmware. To use another code later, tap **Change** on the person's profile and scan it.
+
+## Wiring
+
+A suggested layout that has **not been tried on a real board yet**: check it against the XIAO pinout before soldering.
+
+| Part | XIAO pin |
+|---|---|
+| Battery + and - | BAT pads under the board, + through the switch |
+| Battery level: BAT+ - 220k - **pin** - 220k - GND | D0 / GPIO1 |
+| Talk button, other side to GND | D1 / GPIO2 |
+| Repeat/Emergency button, other side to GND | D10 / GPIO9 |
+| LED, through its resistor to GND | D8 / GPIO7 |
+| Amplifier BCLK | D3 / GPIO4 |
+| Amplifier LRC | D4 / GPIO5 |
+| Amplifier DIN | D5 / GPIO6 |
+| Amplifier VIN, GND | 3V3 (or battery +, louder), GND |
+| GPS RX | D6 / GPIO43 |
+| GPS TX | D7 / GPIO44 |
+| GPS VCC, GND | 3V3, GND |
+
+- Use the internal pull-ups for the buttons (`INPUT_PULLUP`): pressed reads LOW.
+- The microphone is already wired inside: PDM, GPIO 42 (clock) and 41 (data).
+- Leave the SD card slot empty; it shares GPIO 7 and 9 with the LED and the button.
+- The 5V pin only has power while USB is plugged in, so don't run parts from it.
+- Connect every GND together. Check the battery's polarity before plugging it in.
+
+## 1. Start the server
+
+From the `AI` folder:
+
+```powershell
+.venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+- `--host 0.0.0.0` lets the glasses and the phone reach the laptop. If they can't, allow port 8000
+  in Windows Firewall.
+- Laptop, phone and glasses must be on the same Wi-Fi or hotspot. The ESP32 only sees **2.4 GHz**.
+- Find the laptop's address with `ipconfig`. Put it in the firmware and in `BASE_URL` in
+  `MyApplication/app/.env`, then rebuild the app. It can change when you change networks.
+
+Settings in `AI/.env`: `OPEN_ROUTER_KEY` (required), and optionally `AI_MODEL`, `STT_MODEL`, `TTS_MODEL`,
+`TTS_VOICE`, `IDLE_AFTER_SECONDS` (120), `LOCAL_TIMEZONE` (Asia/Manila) and `DEVICE_API_KEY` (if set,
+send it from the glasses in an `X-Device-Key` header; without it, anyone on the network who knows the
+code can act as the glasses).
+
+## 2. Try it without hardware
+
+Pair a code in the app (any text of 4 or more characters, e.g. `GABAI-7F3K2`), then in the `AI` folder:
+
+```powershell
+.venv\Scripts\python simulate_glasses.py --code GABAI-7F3K2
+```
+
+Type what the wearer would say. Send a message from the app and it will announce it. `/sos folder` presses the
+emergency button and sends the JPEGs in that folder as the live photo.
+
+## 3. What the firmware must do
+
+`CODE` is the code paired in the app. Give the ESP32 HTTP client a timeout of at least 60 seconds.
+
+| When | Request | Then |
+|---|---|---|
+| Talk button held, then released | `POST /api/ai_conversations/CODE/voice` | Play the WAV |
+| Idle | `GET /api/ai_conversations/CODE/announcement` | `204`: nothing. `200`: play the WAV |
+| Repeat button pressed | `GET /api/ai_conversations/CODE/repeat` | Play the WAV |
+| Repeat button held 3 seconds | `POST /api/devices/CODE/alerts` | Emergency, works without the AI. Keep the `alert_id` from the reply |
+| Right after that | `POST /api/devices/CODE/alerts/ALERT_ID/live-photo` | The pictures around the emergency |
+| Every 60 seconds | `POST /api/devices/CODE/status` | Set the volume from the reply |
+
+**Talk.** When the button goes down, take a JPEG and start recording. When it comes up, send both.
+Always send the picture: that is how "What is this?" works. The body is `multipart/form-data`:
+
+| Field | Content |
+|---|---|
+| `audio` | WAV or bare samples: 16-bit, mono, 16000 Hz. At most about 2 minutes |
+| `image` | JPEG, at most 5 MB. 800x600 or 1024x768 is a good size; use higher for small text |
+| `frames` | Optional: up to 20 JPEGs taken while the button was held, oldest first. If the wearer asks for help, they become the emergency's live photo; otherwise they are thrown away |
+| `latitude`, `longitude` | Optional, together |
+| `battery_level` | Optional, 0-100 |
+
+```
+POST /api/ai_conversations/GABAI-7F3K2/voice HTTP/1.1
+Host: 192.168.1.7:8000
+Content-Type: multipart/form-data; boundary=gabai
+Content-Length: <whole body>
+
+--gabai
+Content-Disposition: form-data; name="audio"; filename="a.wav"
+Content-Type: audio/wav
+
+<audio bytes>
+--gabai
+Content-Disposition: form-data; name="image"; filename="p.jpg"
+Content-Type: image/jpeg
+
+<jpeg bytes>
+--gabai--
+```
+
+**Replies.** A 16-bit mono WAV. Read the sample rate from its header (normally 24000 Hz) and give it to the
+I2S speaker driver. `X-Volume` (0-100) is how loud to play; the MAX98357A has no volume control, so
+multiply the samples. If something goes wrong the WAV says so, and `X-Error` holds the reason.
+
+**Idle.** `/announcement` replies carry `X-Check-Seconds`: how long to wait before asking again (5, or 15
+after two quiet minutes, when `X-Idle` is `1`). Keep the microphone and camera off while idle. These
+checks never use the AI. Don't ask while recording or playing.
+
+**Emergency.** Like a Live Photo, the app shows the moments before and after, not only one picture:
+
+1. Repeat button goes **down**: turn the camera on and keep the last 8 JPEGs in PSRAM, one every 200 ms.
+   If the button comes up before 3 seconds, throw them away and do the normal repeat.
+2. At 3 seconds: send the alert **at once, without pictures**. If it fails, keep trying until the server
+   answers `201`. Tell the wearer with a beep.
+3. Take 8 more pictures, then send all 16 to `live-photo` as `multipart/form-data`, every part named
+   `frames`, oldest first, plus `frame_ms` = `200`. If this fails, try again; the alert is already out.
+
+800x600 at JPEG quality 12 is roughly 30-60 KB a picture, so 16 fit in the 8 MB of PSRAM. If the camera can't keep up
+with 5 a second, send the real gap in `frame_ms` (50-1000). A picture cut short is left out by the server.
+A few seconds later the AI writes what seems to be happening, any danger, and signs or landmarks that help find
+the person. The alert doesn't wait for it.
+
+**Emergency and status** are JSON (`Content-Type: application/json`):
+
+```json
+{"title": "Emergency button pressed", "latitude": 10.3236, "longitude": 123.9420}
+{"battery_level": 87, "latitude": 10.3236, "longitude": 123.9420}
+```
+
+`status` answers `{"volume": 60, "waiting_messages": 0}`.
+
+## 4. Build one part at a time
+
+1. **Wi-Fi:** send `status`. The app shows the person Online.
+2. **Speaker:** `POST /api/ai_conversations/CODE/speak` with `{"text": "Hello"}` and play the WAV. This works
+   even without an AI key, using the laptop's voice.
+3. **Microphone:** send `audio` to `POST /api/ai_conversations/CODE/listen`. It answers with the words it heard.
+4. **Camera:** send only `image` to `/voice`. It describes the picture.
+5. **Emergency:** hold the repeat button, and check that the alert reaches the phone before the pictures do.
+6. **Everything:** button, recording and picture together, then `/announcement`.
+7. **Battery level and GPS**, sent with `status`.
+
+Interactive pages for trying each request: `http://localhost:8000/docs`
+
+Turn on PSRAM ("OPI PSRAM") in the board settings: the recording and pictures don't fit in normal memory. Keep the
+Wi-Fi name and password, server address and glasses code together at the top of the firmware, as they will change.

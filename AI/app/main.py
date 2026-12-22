@@ -9,7 +9,7 @@ from app import auth
 from app.database import engine, Base, get_db
 from app.deps import email_taken_message, find_user_by_email, normalize_email
 from app.models import User
-from app.routers import alerts, conversations, devices, persons, trips, users, ai_conversations
+from app.routers import ai_conversations, alerts, conversations, devices, notifications, persons, trips, users
 
 # Create any missing tables (users, persons, user_persons, person_devices, planned_trips,
 # emergency_alerts, conversations, messages). Existing tables and data are left alone.
@@ -18,8 +18,10 @@ Base.metadata.create_all(bind=engine)
 _NEW_COLUMNS = {
     "users": {"phone": "VARCHAR"},
     "person_devices": {"latitude": "FLOAT", "longitude": "FLOAT",
-                       "location_updated_at": "TIMESTAMP WITH TIME ZONE"},
-    "emergency_alerts": {"latitude": "FLOAT", "longitude": "FLOAT"},
+                       "location_updated_at": "TIMESTAMP WITH TIME ZONE", "volume": "INTEGER"},
+    "messages": {"heard_at": "TIMESTAMP WITH TIME ZONE", "announced_at": "TIMESTAMP WITH TIME ZONE"},
+    "emergency_alerts": {"latitude": "FLOAT", "longitude": "FLOAT", "live_photo": "TEXT",
+                         "ai_explanation": "TEXT"},
     "planned_trips": {"started_at": "TIMESTAMP WITH TIME ZONE", "arrived_at": "TIMESTAMP WITH TIME ZONE",
                       "duration_seconds": "INTEGER",
                       "start_latitude": "FLOAT", "start_longitude": "FLOAT",
@@ -32,6 +34,8 @@ for _table, _columns in _NEW_COLUMNS.items():
         if _name not in _existing:
             with engine.begin() as connection:
                 connection.execute(text(f"ALTER TABLE {_table} ADD COLUMN {_name} {_type}"))
+                if _name == "heard_at":   # don't read years of old messages aloud
+                    connection.execute(text("UPDATE messages SET heard_at = created_at"))
 
 # One account per email whatever the capitalisation; the database enforces it so two sign-ups
 # racing each other can't both get through. Skipped (with a warning) if old duplicates exist.
@@ -43,7 +47,8 @@ except Exception as exc:  # e.g. existing rows that differ only by case
 
 app = FastAPI(title="GABAI API")
 
-for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router, ai_conversations.router):
+for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router,
+          ai_conversations.router, notifications.router):
     app.include_router(r)
 
 # Photos sent by the glasses with an alert are stored here and served at /uploads/...

@@ -4,81 +4,145 @@ Tools the eyeglass assistant can call.
 The AI reads each tool's description (the docstring) to decide when to use it, so the
 descriptions say exactly when to call the tool and what each argument means.
 
-The bodies are placeholders until the hardware part is connected: each returns a short
-message so the assistant can still answer honestly. Replace the `return` in each tool with
-the real call to the glasses.
+Everything here runs on the server; the glasses only send the wearer's voice, a camera picture
+and (if they have GPS) their position with each question, and play the reply. `runtime` is
+filled in by the agent and is never shown to the model.
 """
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Literal
 
-from langchain.tools import tool
+from fastapi import HTTPException
+from langchain.tools import ToolRuntime, tool
 
-NOT_CONNECTED = "This feature of the glasses is not connected yet."
+from app import emergency, inbox, places
+from app.database import SessionLocal
+from app.deps import _aware, trip_destination
+from app.models import EmergencyAlert, PersonDevice, PlannedTrip, Reminder
+from app.routers.devices import add_live_photo, create_alert
+
+log = logging.getLogger(__name__)
+
+OLD_FIX = timedelta(minutes=5)          # say how old the position is after this
+SAME_ALERT = timedelta(minutes=2)       # don't raise the same emergency twice
+NO_PICTURE = ("No camera picture came with this question, so you cannot see anything. Ask the user to "
+              "press the button and ask again. Do not guess.")
+
+
+@dataclass
+class Glasses:
+    """Who is asking, and what the glasses sent with the question."""
+    device_id: int
+    image_base64: str | None = None
+    frames: list[bytes] = field(default_factory=list)            # burst taken while the button was held
+    read_message_ids: list[int] = field(default_factory=list)   # handed out to be read in this reply
+
+
+Runtime = ToolRuntime[Glasses]
+
+
+def _device(db, runtime: Runtime) -> PersonDevice:
+    return db.get(PersonDevice, runtime.context.device_id)
+
+
+def _look(runtime: Runtime, how: str) -> str:
+    if not runtime.context.image_base64:
+        return NO_PICTURE
+    return f"The camera picture is attached to the user's message. Look at it now. {how}"
+
+
+def _position(device: PersonDevice) -> tuple[float, float] | None:
+    return (device.latitude, device.longitude) if device.latitude is not None else None
+
+
+def _age(device: PersonDevice) -> str:
+    """" (15 minutes ago)" when the position isn't fresh."""
+    if device.location_updated_at is None:
+        return ""
+    old = inbox.now_utc() - _aware(device.location_updated_at)
+    return f" (that was {round(old.total_seconds() / 60)} minutes ago)" if old > OLD_FIX else ""
+
+
+NO_POSITION = "The glasses have not reported a GPS position, so the location is unknown. Tell the user that."
 
 
 # ---------------------------------------------------------------- seeing
 
 @tool(parse_docstring=True)
-def take_picture(question: str) -> str:
-    """Take a picture with the eyeglass camera and describe what is in front of the user.
+def take_picture(question: str, runtime: Runtime) -> str:
+    """Look through the eyeglass camera at what is in front of the user.
 
-    Call this whenever the user asks about anything they would need to see: what is in
-    front of them, what an object is, the colour of something, who or what is nearby,
-    whether a path is clear. Never describe the surroundings without calling this first.
+    Call this when the user asks about anything they would need to see and no picture is
+    attached to their message: what is in front of them, what an object is, the colour of
+    something, matching clothes, finding a dropped item, who or what is nearby.
 
     Args:
         question: what the user wants to know about the picture, in their words,
             e.g. "what is in front of me" or "what colour is this shirt".
     """
-    # TODO(hardware): capture a frame from the camera and describe it.
-    return NOT_CONNECTED
+    return _look(runtime, f"Answer: {question}")
 
 
 @tool(parse_docstring=True)
-def read_text() -> str:
+def read_text(runtime: Runtime) -> str:
     """Read the printed or written text in front of the user using the eyeglass camera.
 
     Call this when the user asks to read something: a sign, label, menu, book page,
-    medicine box, bus or jeepney route sign, receipt, or screen.
+    medicine box, expiry date, bus or jeepney route sign, receipt, or screen.
     """
-    # TODO(hardware): capture a frame and run text recognition (OCR).
-    return NOT_CONNECTED
+    return _look(runtime, "Read the text word for word, the most important part first. Say which parts are "
+                          "blurred or cut off, and how to move so they can be read.")
 
 
 @tool(parse_docstring=True)
-def identify_money() -> str:
+def identify_money(runtime: Runtime) -> str:
     """Identify the banknote or coin the user is holding in front of the eyeglass camera.
 
     Call this when the user asks how much money they are holding or which bill/coin it is.
     """
-    # TODO(hardware): capture a frame and recognise the peso denomination.
-    return NOT_CONNECTED
+    return _look(runtime, "Name each Philippine peso note or coin you can clearly see, then the total. If the number "
+                          "on it isn't readable, say so and ask the user to hold it flat and closer; never guess.")
 
 
 @tool(parse_docstring=True)
-def detect_obstacles() -> str:
-    """Check for obstacles ahead using the eyeglass sensors and say how far away they are.
+def detect_obstacles(runtime: Runtime) -> str:
+    """Check the camera view for obstacles ahead and estimate how far away they are.
 
     Call this when the user asks if the way is clear, if something is in front of them,
     or before they start walking somewhere they are unsure of.
     """
-    # TODO(hardware): read the distance sensor / camera and report obstacles and distance.
-    return NOT_CONNECTED
+    return _look(runtime, "List people, walls, furniture, doors, poles, steps, holes, vehicles and wet floors in the "
+                          "walking path, nearest first, with direction and rough distance. Distances are estimates. "
+                          "Never promise that the way or a road is safe; remind the user to check with their cane.")
 
 
 # ---------------------------------------------------------------- location and trips
 
 @tool(parse_docstring=True)
-def get_current_location() -> str:
+def get_current_location(runtime: Runtime) -> str:
     """Get where the user is right now from the eyeglass GPS (street or place name).
 
-    Call this when the user asks where they are, or before giving directions.
+    Call this when the user asks where they are.
     """
-    # TODO(hardware): read the GPS fix and turn it into a place name.
-    return NOT_CONNECTED
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        position = _position(device)
+        if position is None:
+            return NO_POSITION
+        try:
+            name = places.place_name(*position)
+        except places.PlacesError:
+            name = None
+        if name:
+            device.last_location = name     # the guardian sees the same name in the app
+            db.commit()
+        name = name or device.last_location
+        return f"{name}{_age(device)}" if name else "The position is known but its place name can't be looked up now."
 
 
 @tool(parse_docstring=True)
-def get_directions(destination: str) -> str:
+def get_directions(destination: str, runtime: Runtime) -> str:
     """Get walking directions from the user's current location to a destination.
 
     Call this when the user asks how to get somewhere, which way to go, or how far a
@@ -87,38 +151,90 @@ def get_directions(destination: str) -> str:
     Args:
         destination: the place to go to, e.g. "UCLM", "home", "Ibo Elementary School".
     """
-    # TODO(hardware): start navigation on the glasses and return the next step.
-    return NOT_CONNECTED
+    wanted = destination.strip().lower()
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        start = _position(device)
+        if start is None:
+            return NO_POSITION
+        # A place the guardian already planned a trip to is more exact than a search.
+        name, end = destination, None
+        trips = (db.query(PlannedTrip).filter(PlannedTrip.person_id == device.person_id)
+                 .order_by(PlannedTrip.updated_at.desc()).all())
+        for trip in trips:
+            if wanted and (wanted in trip.location.lower() or wanted in trip.title.lower()):
+                name, end = trip.location, trip_destination(db, trip)
+                if end:
+                    break
+        try:
+            if end is None:
+                query = device.person.address if wanted in ("home", "my home", "house", "my house") else destination
+                found = places.find_place(query, near=start)
+                if found is None:
+                    return f"No place called {destination} was found on the map. Ask the user for the full name or street."
+                name, *end = found
+            route = places.walking_directions(start, tuple(end))
+        except places.PlacesError:
+            return "The map service can't be reached right now."
+        if route is None:
+            return f"There is no walking route to {name}."
+        return (f"To {name}{_age(device)}: {route} These are approximate map directions: say that, and "
+                "remind the user to rely on their cane and ask people nearby at crossings.")
 
 
 # ---------------------------------------------------------------- guardian and safety
 
-@tool
-def message_back_the_guardian(message: str) -> str:
-    """Send a text message from the user to their guardian (parent or carer) in the Gabai app.
+@tool(parse_docstring=True)
+def read_messages(runtime: Runtime) -> str:
+    """Get the messages from the guardian (parent or carer) that the user hasn't heard yet.
 
-    Call this when the user asks to tell, message or ask their guardian something,
-    e.g. "tell mom I'm at school". Write the message in the user's own words.
-    post on database converstaion directly
-    Args:
-        message: the text to send to the guardian.
+    Call this when the user says yes after being told they have a message, or asks if there
+    are messages or what their guardian said. Do not call it if the user says no.
     """
-
-    return NOT_CONNECTED
+    with SessionLocal() as db:
+        taken = inbox.read_waiting(db, _device(db, runtime).person_id)
+    if not taken:
+        return "There are no new messages."
+    runtime.context.read_message_ids.extend(message_id for message_id, *_ in taken)
+    lines = [f'{sender} at {inbox.spoken_time(when)}: "{text}"' for _, sender, text, when in taken]
+    return ("Read these to the user word for word, saying who each is from, then ask if they want to reply.\n"
+            + "\n".join(lines))
 
 
 @tool(parse_docstring=True)
-def call_guardian() -> str:
-    """Start a voice call from the glasses to the user's guardian.
+def message_back_the_guardian(message: str, runtime: Runtime) -> str:
+    """Send a text message from the user to their guardian (parent or carer) in the Gabai app.
+
+    Call this when the user asks to tell, message, answer or ask their guardian something,
+    e.g. "tell mom I'm at school". If they only say they want to reply, ask what to say first.
+
+    Args:
+        message: the text to send, in the user's own words and written as the user speaking,
+            e.g. "I'm at school".
+    """
+    if not message.strip():
+        return "Nothing was sent. Ask the user what to say."
+    with SessionLocal() as db:
+        inbox.send_to_guardian(db, _device(db, runtime).person_id, message)
+    return f'Sent to the guardian: "{message.strip()}"'
+
+
+@tool(parse_docstring=True)
+def call_guardian(runtime: Runtime) -> str:
+    """Ask the user's guardian to phone them. The glasses cannot make calls themselves.
 
     Call this only when the user asks to call or talk to their guardian.
     """
-    # TODO(hardware): start the call.
-    return NOT_CONNECTED
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        create_alert(db, device, "Please call me", f"{device.person.full_name} asked you to call.", severity="warning")
+        db.commit()
+    return "The glasses can't make calls, but the guardian was notified to call the user. Say exactly that."
 
 
 @tool(parse_docstring=True)
-def send_emergency_alert(reason: str, severity: Literal["critical", "warning"] = "critical") -> str:
+def send_emergency_alert(reason: str, runtime: Runtime,
+                         severity: Literal["critical", "warning"] = "critical") -> str:
     """Send an emergency alert with the user's location and a camera picture to every guardian.
 
     Call this straight away when the user is hurt, in danger, lost and scared, or asks for
@@ -128,34 +244,146 @@ def send_emergency_alert(reason: str, severity: Literal["critical", "warning"] =
         reason: what happened, in a few words, e.g. "fell and hurt leg".
         severity: "critical" for danger or injury, "warning" for lost or needs help soon.
     """
-    # TODO(hardware): raise the alert through the glasses' alert endpoint.
-    return NOT_CONNECTED
+    title = (reason.strip()[:1].upper() + reason.strip()[1:])[:100] or "Needs help"
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        repeat = (db.query(EmergencyAlert)
+                  .filter(EmergencyAlert.person_id == device.person_id, EmergencyAlert.title == title,
+                          EmergencyAlert.created_at >= inbox.now_utc() - SAME_ALERT).first())
+        if repeat:
+            return "This alert was already sent to the guardian."
+        details = dict(description=f"{device.person.full_name} asked the glasses for help: {reason.strip()}",
+                       severity=severity)
+        try:
+            alert = create_alert(db, device, title, image_base64=runtime.context.image_base64, **details)
+        except HTTPException:           # unusable picture: the alert matters more
+            alert = create_alert(db, device, title, **details)
+        db.commit()                     # the alert is out; pictures follow
+        try:
+            add_live_photo(alert, runtime.context.frames)
+            db.commit()
+        except OSError:
+            log.exception("Couldn't save the live photo of alert %s", alert.id)
+        emergency.explain_later(alert.id)
+    return "The alert was sent to the guardian's phone. It does not contact an ambulance or the police."
+
+
+# ---------------------------------------------------------------- everyday help
+
+@tool(parse_docstring=True)
+def set_reminder(text: str, when: str, runtime: Runtime, repeat: Literal["once", "daily"] = "once") -> str:
+    """Remind the user of something later, spoken by the glasses.
+
+    Call this when the user asks to be reminded: medicine, an appointment, a class, cooking.
+    If they didn't say when, ask first.
+
+    Args:
+        text: what to say, e.g. "Take your blood pressure medicine".
+        when: local date and time as YYYY-MM-DDTHH:MM, worked out from the current time,
+            e.g. "2026-12-24T08:00". For "in 10 minutes" add 10 minutes to the current time.
+        repeat: "daily" for every day at that time, otherwise "once".
+    """
+    try:
+        due = datetime.fromisoformat(when)
+    except ValueError:
+        return "The time wasn't understood. Use YYYY-MM-DDTHH:MM."
+    due = due.replace(tzinfo=due.tzinfo or inbox.LOCAL_TZ)
+    now = inbox.now_utc()
+    if due <= now:
+        if repeat != "daily":
+            return "That time has already passed. Ask the user which time they mean."
+        while due <= now:
+            due += timedelta(days=1)
+    with SessionLocal() as db:
+        db.add(Reminder(person_id=_device(db, runtime).person_id, text=text.strip().rstrip(".")[:200],
+                        due_at=due.astimezone(inbox.now_utc().tzinfo), repeat=repeat))
+        db.commit()
+    return f"Reminder set for {inbox.spoken_time(due)}{', every day' if repeat == 'daily' else ''}: {text}"
+
+
+@tool(parse_docstring=True)
+def list_reminders(runtime: Runtime) -> str:
+    """List the user's coming reminders with their numbers.
+
+    Call this when the user asks what reminders they have, or before cancelling one.
+    """
+    with SessionLocal() as db:
+        found = inbox.upcoming_reminders(db, _device(db, runtime).person_id)
+        if not found:
+            return "There are no reminders."
+        return "\n".join(f"Number {r.id}: {r.text}, {inbox.spoken_time(r.due_at)}"
+                         f"{', every day' if r.repeat == 'daily' else ''}" for r in found)
+
+
+@tool(parse_docstring=True)
+def cancel_reminder(number: int, runtime: Runtime) -> str:
+    """Cancel one of the user's reminders.
+
+    Call list_reminders first to find its number.
+
+    Args:
+        number: the reminder's number from list_reminders.
+    """
+    with SessionLocal() as db:
+        reminder = db.get(Reminder, number)
+        if reminder is None or reminder.done or reminder.person_id != _device(db, runtime).person_id:
+            return "There is no reminder with that number."
+        text = reminder.text
+        reminder.done = True
+        db.commit()
+    return f"Cancelled: {text}"
+
+
+@tool(parse_docstring=True)
+def get_weather(runtime: Runtime) -> str:
+    """Get the weather where the user is, for today and tomorrow.
+
+    Call this when the user asks about the weather, rain, heat, or whether to bring an umbrella.
+    """
+    with SessionLocal() as db:
+        device = _device(db, runtime)
+        position, address = _position(device), device.person.address
+    try:
+        if position is None:
+            home = places.find_place(address)
+            if home is None:
+                return NO_POSITION
+            position = home[1:]
+        return places.weather(*position)
+    except places.PlacesError:
+        return "The weather service can't be reached right now."
 
 
 # ---------------------------------------------------------------- the glasses themselves
 
 @tool(parse_docstring=True)
-def check_battery() -> str:
+def check_battery(runtime: Runtime) -> str:
     """Get the eyeglass battery level.
 
     Call this when the user asks about the battery or how long the glasses will last.
     """
-    # TODO(hardware): read the battery level.
-    return NOT_CONNECTED
+    with SessionLocal() as db:
+        level = _device(db, runtime).battery_level
+    if level is None:
+        return "The glasses have not reported their battery level."
+    return f"{level} percent" + (". It is low: tell the user to charge soon." if level <= 20 else "")
 
 
 @tool(parse_docstring=True)
-def set_volume(level: int) -> str:
+def set_volume(level: int, runtime: Runtime) -> str:
     """Change how loud the glasses speak.
 
     Call this when the user asks to speak louder or softer, or to set the volume.
 
     Args:
-        level: the new volume from 0 (silent) to 100 (loudest). For "louder" or "softer"
-            pick a value about 20 higher or lower than normal (normal is 60).
+        level: the new volume from 10 (quietest) to 100 (loudest). For "louder" or "softer"
+            use about 20 more or less than the current volume.
     """
-    # TODO(hardware): set the speaker volume.
-    return NOT_CONNECTED
+    level = max(10, min(100, level))    # never fully silent: the wearer couldn't ask to undo it
+    with SessionLocal() as db:
+        _device(db, runtime).volume = level
+        db.commit()
+    return f"The volume is now {level}."
 
 
 tools = [
@@ -165,9 +393,14 @@ tools = [
     detect_obstacles,
     get_current_location,
     get_directions,
+    read_messages,
     message_back_the_guardian,
     call_guardian,
     send_emergency_alert,
+    set_reminder,
+    list_reminders,
+    cancel_reminder,
+    get_weather,
     check_battery,
     set_volume,
 ]

@@ -14,6 +14,7 @@ import com.example.myapplication.models.AlertUpdate
 import com.example.myapplication.models.ConversationDto
 import com.example.myapplication.models.MessageDto
 import com.example.myapplication.models.MessageRequest
+import com.example.myapplication.models.NotificationsDto
 import com.example.myapplication.models.PairDeviceRequest
 import com.example.myapplication.models.PersonDto
 import com.example.myapplication.models.PersonRequest
@@ -117,6 +118,13 @@ interface ApiService {
 
     @POST("api/conversations/{id}/messages")
     suspend fun sendMessage(@Path("id") conversationId: Int, @Body body: MessageRequest): MessageDto
+
+    // ---- phone notifications
+    @GET("api/notifications")
+    suspend fun getNotifications(
+        @Query("after_alert") afterAlert: Int?,
+        @Query("after_message") afterMessage: Int?
+    ): NotificationsDto
 }
 
 /** Fired when the server rejects our token, so the app can send the user back to sign in. */
@@ -176,6 +184,8 @@ object SessionManager {
     private const val KEY_ACCESS_TOKEN = "access_token"
     private const val KEY_USER_EMAIL = "user_email"
     private const val KEY_USER_NAME = "user_name"
+    private const val KEY_LAST_ALERT = "last_notified_alert"
+    private const val KEY_LAST_MESSAGE = "last_notified_message"
 
     private fun getPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -198,6 +208,15 @@ object SessionManager {
     }
 
     fun getToken(context: Context): String? = getPrefs(context).getString(KEY_ACCESS_TOKEN, null)
+
+    /** The last alert and message already notified about, or null right after signing in. */
+    fun getNotificationCursor(context: Context): Pair<Int, Int>? = getPrefs(context).run {
+        if (contains(KEY_LAST_ALERT)) getInt(KEY_LAST_ALERT, 0) to getInt(KEY_LAST_MESSAGE, 0) else null
+    }
+
+    fun setNotificationCursor(context: Context, alertId: Int, messageId: Int) {
+        getPrefs(context).edit().putInt(KEY_LAST_ALERT, alertId).putInt(KEY_LAST_MESSAGE, messageId).apply()
+    }
 
     fun getName(context: Context): String? = getPrefs(context).getString(KEY_USER_NAME, null)
 }

@@ -163,6 +163,9 @@ class AlertOut(BaseModel):
     title: str
     description: str | None
     image_url: str | None
+    live_frames: list[str] = []      # the moments around the photo, in order, to play as a live photo
+    live_frame_ms: int = 200         # how long each frame is shown
+    ai_explanation: str | None = None   # arrives a few seconds after the pictures
     location_detected: str | None
     latitude: float | None = None
     longitude: float | None = None
@@ -223,6 +226,11 @@ class DeviceStatusIn(_GpsFix):
     location: str | None = Field(None, max_length=100)
 
 
+class DeviceStatusOut(BaseModel):
+    volume: int               # 0-100, how loud the glasses should speak
+    waiting_messages: int     # guardian messages not read aloud yet
+
+
 class DeviceAlertIn(_GpsFix):
     title: str = Field(min_length=1, max_length=100)
     description: str | None = None
@@ -230,6 +238,10 @@ class DeviceAlertIn(_GpsFix):
     location: str | None = Field(None, max_length=100)
     image_url: str | None = None
     image_base64: str | None = None  # JPEG/PNG bytes, base64-encoded; saved under /uploads
+
+
+class LivePhotoOut(BaseModel):
+    frames_saved: int         # damaged frames are left out
 
 
 class DeviceTripProgressIn(_GpsFix):
@@ -252,3 +264,31 @@ class ChatAIRequest(_GpsFix):
 
 class ChatAIResponse(BaseModel):
     reply: str                     # what the glasses read aloud
+
+
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+    _s = field_validator("text", mode="before")(_strip)
+
+
+class ListenResponse(BaseModel):
+    text: str                      # "" when nothing was said
+
+
+# ---------------------------------------------------------------- phone notifications
+
+class NewMessageOut(BaseModel):
+    """A message from someone's glasses, and the chat screen it belongs to."""
+    id: int
+    person_name: str
+    content: str
+    chat_kind: Literal["person", "trip", "alert"]
+    chat_target_id: int
+
+
+class NotificationsOut(BaseModel):
+    last_alert_id: int             # send these back next time as after_alert / after_message
+    last_message_id: int
+    alerts: list[AlertOut]
+    messages: list[NewMessageOut]

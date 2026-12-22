@@ -86,7 +86,8 @@ private fun PersonProfileContent(
                     if (person.address.isNotBlank()) InfoLine(Icons.Default.Home, person.address)
                     InfoLine(
                         Icons.Default.LocationOn,
-                        device?.lastLocation?.takeIf { it.isNotBlank() } ?: "Location not reported yet"
+                        device?.lastLocation?.takeIf { it.isNotBlank() }
+                            ?: if (device?.position != null) "Shown on the map below" else "Location not reported yet"
                     )
                 }
             }
@@ -116,7 +117,13 @@ private fun PersonProfileContent(
                 )
             )
             Spacer(Modifier.height(8.dp))
-            InfoLine(Icons.Default.Visibility, "Glasses ${device.deviceCode} · last seen ${formatAgo(device.lastSeenAt)}")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    InfoLine(Icons.Default.Visibility, "Glasses ${device.deviceCode} · last seen ${formatAgo(device.lastSeenAt)}")
+                }
+                // Pairing another code replaces these glasses.
+                TextButton(onClick = onPairGlasses) { Text("Change", style = MaterialTheme.typography.labelLarge) }
+            }
 
             Spacer(Modifier.height(Dimens.SectionGap))
             SectionHeader("Live location")

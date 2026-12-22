@@ -138,8 +138,14 @@ data class AlertDto(
     @SerializedName("is_read") val isRead: Boolean,
     @SerializedName("created_at") val createdAt: String,
     val latitude: Double? = null,
-    val longitude: Double? = null
+    val longitude: Double? = null,
+    /** The moments around the photo, in order, played like a live photo. */
+    @SerializedName("live_frames") val liveFrames: List<String>? = null,
+    @SerializedName("live_frame_ms") val liveFrameMs: Int = 200,
+    /** What the AI made of the pictures; arrives a few seconds after them. */
+    @SerializedName("ai_explanation") val aiExplanation: String? = null
 ) {
+    val hasPictures get() = imageUrl != null || !liveFrames.isNullOrEmpty()
     val isCritical get() = severity == "critical"
     val position: GeoPoint? get() = GeoPoint.of(latitude, longitude)
 }
@@ -164,3 +170,19 @@ data class MessageDto(
 )
 
 data class MessageRequest(val content: String)
+
+/** New alerts and messages from the glasses, for phone notifications. */
+data class NotificationsDto(
+    @SerializedName("last_alert_id") val lastAlertId: Int,
+    @SerializedName("last_message_id") val lastMessageId: Int,
+    val alerts: List<AlertDto>,
+    val messages: List<NewMessageDto>
+)
+
+data class NewMessageDto(
+    val id: Int,
+    @SerializedName("person_name") val personName: String,
+    val content: String,
+    @SerializedName("chat_kind") val chatKind: String,
+    @SerializedName("chat_target_id") val chatTargetId: Int
+)

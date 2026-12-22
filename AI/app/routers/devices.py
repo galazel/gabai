@@ -7,23 +7,27 @@ also send it in the X-Device-Key header.
 """
 import base64
 import binascii
+import json
 import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from sqlalchemy.orm import Session, object_session
 
-from app import schemas
+from app import emergency, inbox, schemas
 from app.database import get_db
-from app.models import EmergencyAlert, Message, PersonDevice, PlannedTrip, TripPoint
-from app.deps import apply_trip_status, get_or_create_conversation, record_trip_point, track_trip
+from app.models import EmergencyAlert, PersonDevice, PlannedTrip, TripPoint
+from app.deps import apply_trip_status, record_trip_point, track_trip
 
 router = APIRouter(prefix="/api/devices", tags=["devices (glasses)"])
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+NORMAL_VOLUME = 60
+MAX_FRAMES = 20       # per burst
+FRAME_MS = 200        # 5 pictures a second
 
 
 def paired_device(
@@ -47,6 +51,10 @@ def _save_image(data_b64: str) -> str:
         raise HTTPException(status_code=422, detail="image_base64 is not valid base64")
     if len(raw) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image is larger than 5 MB")
+    return _store(raw)
+
+
+def _store(raw: bytes) -> str:
     ext = ".png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg"
     folder = UPLOAD_DIR / "alerts"
     folder.mkdir(parents=True, exist_ok=True)
@@ -64,7 +72,23 @@ def _record_fix(device: PersonDevice, data: schemas._GpsFix, now: datetime, trac
             record_trip_point(object_session(device), device, now)
 
 
-@router.post("/{device_code}/status", status_code=204)
+def create_alert(db: Session, device: PersonDevice, title: str, description: str | None = None,
+                 severity: str = "critical", image_base64: str | None = None, image_url: str | None = None,
+                 location: str | None = None, latitude: float | None = None,
+                 longitude: float | None = None) -> EmergencyAlert:
+    """Raise an alert to every guardian, with the last known position if none is given."""
+    if latitude is None:
+        latitude, longitude = device.latitude, device.longitude
+    alert = EmergencyAlert(
+        person_id=device.person_id, severity=severity, title=title, description=description,
+        image_url=_save_image(image_base64) if image_base64 else image_url,
+        location_detected=location or device.last_location, latitude=latitude, longitude=longitude,
+    )
+    db.add(alert)
+    return alert
+
+
+@router.post("/{device_code}/status", response_model=schemas.DeviceStatusOut)
 def report_status(data: schemas.DeviceStatusIn, device: PersonDevice = Depends(paired_device),
                   db: Session = Depends(get_db)):
     """Heartbeat: call every minute or so. Devices silent for 5 minutes show as offline.
@@ -81,32 +105,69 @@ def report_status(data: schemas.DeviceStatusIn, device: PersonDevice = Depends(p
     _record_fix(device, data, now)
     device.last_seen_at = now
     db.commit()
+    return schemas.DeviceStatusOut(volume=NORMAL_VOLUME if device.volume is None else device.volume,
+                                   waiting_messages=len(inbox.waiting_messages(db, device.person_id)))
 
 
 @router.post("/{device_code}/alerts", status_code=201)
 def raise_alert(data: schemas.DeviceAlertIn, device: PersonDevice = Depends(paired_device),
                 db: Session = Depends(get_db)):
-    image_url = _save_image(data.image_base64) if data.image_base64 else data.image_url
-    alert = EmergencyAlert(
-        person_id=device.person_id,
-        severity=data.severity,
-        title=data.title,
-        description=data.description,
-        image_url=image_url,
-        location_detected=data.location or device.last_location,
-        # Use this alert's fix, else the last known one, so the parent always sees a pin.
-        latitude=data.latitude if data.has_fix else device.latitude,
-        longitude=data.longitude if data.has_fix else device.longitude,
-    )
+    alert = create_alert(db, device, data.title, data.description, data.severity, data.image_base64,
+                         data.image_url, data.location, data.latitude, data.longitude)
     if data.location:
         device.last_location = data.location
     now = datetime.now(timezone.utc)
     _record_fix(device, data, now)
     device.last_seen_at = now
     device.status = "online"
-    db.add(alert)
     db.commit()
+    if data.image_base64:
+        emergency.explain_later(alert.id)
     return {"alert_id": alert.id}
+
+
+def _complete_picture(raw: bytes) -> bool:
+    """A whole JPEG or PNG; the camera sometimes hands over a frame that was cut short."""
+    return (raw[:2] == b"\xff\xd8" and b"\xff\xd9" in raw[-64:]) or raw[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def read_frames(uploads: list[UploadFile]) -> list[bytes]:
+    """The usable frames of a burst, in order."""
+    frames = [f.file.read(MAX_IMAGE_BYTES + 1) for f in uploads[:MAX_FRAMES]]
+    return [f for f in frames if len(f) <= MAX_IMAGE_BYTES and _complete_picture(f)]
+
+
+def add_live_photo(alert: EmergencyAlert, frames: list[bytes], frame_ms: int = FRAME_MS) -> None:
+    """Attach a burst to an alert. Later bursts are added after the ones already there."""
+    if not frames:
+        return
+    saved = [_store(f) for f in frames]
+    live = json.loads(alert.live_photo) if alert.live_photo else {"frames": []}
+    alert.live_photo = json.dumps({"frames": (live["frames"] + saved)[:2 * MAX_FRAMES], "frame_ms": frame_ms})
+    if alert.image_url is None:
+        # The still: a blurred JPEG of the same scene is smaller, so the largest is the sharpest.
+        alert.image_url = saved[max(range(len(frames)), key=lambda i: len(frames[i]))]
+
+
+@router.post("/{device_code}/alerts/{alert_id}/live-photo", response_model=schemas.LivePhotoOut, status_code=201)
+def upload_live_photo(alert_id: int, frames: list[UploadFile] = File(description="JPEGs, oldest first"),
+                      frame_ms: int = Form(FRAME_MS, ge=50, le=1000),
+                      device: PersonDevice = Depends(paired_device), db: Session = Depends(get_db)):
+    """
+    The burst of pictures around an emergency, shown in the app like a Live Photo.
+
+    Send the alert first and this after it, so slow Wi-Fi never delays the call for help.
+    """
+    alert = db.get(EmergencyAlert, alert_id)
+    if alert is None or alert.person_id != device.person_id:
+        raise HTTPException(status_code=404, detail="Alert not found for these glasses")
+    usable = read_frames(frames)
+    if not usable:
+        raise HTTPException(status_code=422, detail="None of the frames is a complete JPEG or PNG")
+    add_live_photo(alert, usable, frame_ms)
+    db.commit()
+    emergency.explain_later(alert.id)
+    return schemas.LivePhotoOut(frames_saved=len(usable))
 
 
 @router.post("/{device_code}/trip-progress", status_code=204)
@@ -146,9 +207,5 @@ def report_trip_progress(data: schemas.DeviceTripProgressIn, device: PersonDevic
 @router.post("/{device_code}/messages", status_code=201)
 def send_message_from_glasses(data: schemas.DeviceMessageIn, device: PersonDevice = Depends(paired_device),
                               db: Session = Depends(get_db)):
-    """A message from the person wearing the glasses, posted to their main conversation."""
-    conv = get_or_create_conversation(db, "person", device.person_id)
-    msg = Message(conversation_id=conv.id, sender_id=None, content=data.content.strip())
-    db.add(msg)
-    db.commit()
-    return {"message_id": msg.id}
+    """A message from the person wearing the glasses to their guardians."""
+    return {"message_id": inbox.send_to_guardian(db, device.person_id, data.content).id}

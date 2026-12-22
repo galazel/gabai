@@ -42,6 +42,7 @@ class Person(Base):
                          order_by="PlannedTrip.created_at.desc()")
     alerts = relationship("EmergencyAlert", back_populates="person", cascade="all, delete-orphan",
                           order_by="EmergencyAlert.created_at.desc()")
+    reminders = relationship("Reminder", back_populates="person", cascade="all, delete-orphan")
 
 
 class UserPerson(Base):
@@ -67,6 +68,7 @@ class PersonDevice(Base):
     longitude = Column(Float, nullable=True)
     location_updated_at = Column(DateTime(timezone=True), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    volume = Column(Integer, nullable=True)                          # 0-100, set by voice; null = normal
     paired_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     person = relationship("Person", back_populates="device")
@@ -128,6 +130,8 @@ class EmergencyAlert(Base):
     title = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
     image_url = Column(Text, nullable=True)
+    live_photo = Column(Text, nullable=True)                         # JSON: {"frames": [urls], "frame_ms": 200}
+    ai_explanation = Column(Text, nullable=True)                     # what the AI made of the pictures
     location_detected = Column(String(100), nullable=True)
     latitude = Column(Float, nullable=True)                          # where the glasses were
     longitude = Column(Float, nullable=True)
@@ -135,6 +139,21 @@ class EmergencyAlert(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     person = relationship("Person", back_populates="alerts")
+
+
+class Reminder(Base):
+    """Something the wearer asked the glasses to remind them of, e.g. taking medicine."""
+    __tablename__ = "reminders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    person_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), index=True, nullable=False)
+    text = Column(String(200), nullable=False)
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    repeat = Column(String(10), nullable=False, default="once")   # once | daily
+    done = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    person = relationship("Person", back_populates="reminders")
 
 
 class Conversation(Base):
@@ -165,6 +184,9 @@ class Message(Base):
     content = Column(Text, nullable=False)
     media_url = Column(Text, nullable=True)
     is_read = Column(Boolean, nullable=False, default=False)
+    # When the glasses read a guardian's message aloud (separate from is_read, which the app sets).
+    heard_at = Column(DateTime(timezone=True), nullable=True)
+    announced_at = Column(DateTime(timezone=True), nullable=True)   # "You have one message from ..."
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     conversation = relationship("Conversation", back_populates="messages")
