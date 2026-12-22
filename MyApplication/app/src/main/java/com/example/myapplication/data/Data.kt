@@ -9,7 +9,7 @@ private val cachedCountries: List<CountryCode> by lazy {
     val phoneUtil = PhoneNumberUtil.getInstance()
     phoneUtil.supportedRegions.map { region ->
         val code = phoneUtil.getCountryCodeForRegion(region)
-        val name = Locale("", region).displayCountry
+        val name = runCatching { Locale.Builder().setRegion(region).build().displayCountry }.getOrDefault(region)
         val flag = region.uppercase().map { char ->
             Character.toChars(0x1F1E6 - 'A'.code + char.code).concatToString()
         }.joinToString("")

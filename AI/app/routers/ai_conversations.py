@@ -1,0 +1,209 @@
+"""
+The eyeglass voice assistant.
+
+The glasses record what the wearer says while the button is held, take a picture, and send both
+to /voice. The answer is a WAV to play. While idle they ask /announcement every few seconds for
+anything to say by themselves (new messages, reminders).
+
+They identify themselves like the other device endpoints: the code printed on them, plus
+X-Device-Key when DEVICE_API_KEY is set.
+"""
+import base64
+import logging
+import threading
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from app import ai, inbox, schemas, speech
+from app.database import get_db
+from app.models import PersonDevice
+from app.routers.devices import MAX_IMAGE_BYTES, NORMAL_VOLUME, _record_fix, paired_device, read_frames
+from app.utils import AIUnavailable
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/ai_conversations", tags=["ai assistant (glasses)"])
+
+MAX_AUDIO_BYTES = 5 * 1024 * 1024     # over two minutes at 16 kHz
+CHECK_SECONDS, IDLE_CHECK_SECONDS = 5, 15     # how often the glasses should ask /announcement
+DESCRIBE = "Describe what is in front of me."
+NOT_HEARD = "I didn't hear you. Hold the button while you speak, then let go."
+NOT_WORKING = "I can't answer right now. Please try again in a moment."
+NOT_SET_UP = "The assistant is not available right now. Please ask your guardian to check it."
+
+_last_said: dict[int, bytes] = {}     # for the repeat button
+_last_said_lock = threading.Lock()
+
+
+def _check_in(db: Session, device: PersonDevice, fix: schemas._GpsFix | None = None, location: str | None = None,
+              battery_level: int | None = None) -> None:
+    """The glasses are clearly on: note that, and where they are."""
+    now = datetime.now(timezone.utc)
+    if fix is not None:
+        _record_fix(device, fix, now)
+    if location:
+        device.last_location = location
+    if battery_level is not None:
+        device.battery_level = battery_level
+    device.last_seen_at = now
+    device.status = "online"
+    db.commit()
+
+
+def _spoken(db: Session, device_id: int, text: str, **headers: str) -> Response:
+    """Text as a WAV for the glasses, with the words and the volume in the headers."""
+    try:
+        audio = speech.speak(text)
+    except speech.SpeechError as exc:
+        log.error("Nothing could read the reply aloud: %s", exc)
+        raise HTTPException(status_code=502, detail="The reply couldn't be turned into speech")
+    with _last_said_lock:
+        _last_said[device_id] = audio
+    return _audio(db, device_id, audio, X_Reply=text, **headers)
+
+
+def _audio(db: Session, device_id: int, audio: bytes, **headers: str) -> Response:
+    db.expire_all()      # a tool may just have changed the volume
+    volume = db.get(PersonDevice, device_id).volume
+    # Header values must be plain ASCII, so the words are percent-encoded.
+    extra = {name.replace("_", "-"): quote(value) for name, value in headers.items() if value}
+    return Response(audio, media_type="audio/wav",
+                    headers={"X-Volume": str(NORMAL_VOLUME if volume is None else volume), **extra})
+
+
+def _read_upload(upload: UploadFile | None, limit: int, what: str) -> bytes | None:
+    if upload is None:
+        return None
+    data = upload.file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status_code=413, detail=f"The {what} is too large")
+    return data or None
+
+
+@router.post("/{device_code}/voice", response_class=Response,
+             responses={200: {"content": {"audio/wav": {}}, "description": "The spoken reply"}})
+def talk_to_assistant(
+    audio: UploadFile | None = File(None, description="What the wearer said: WAV, or bare 16 kHz 16-bit mono PCM"),
+    image: UploadFile | None = File(None, description="JPEG from the camera, taken when the button is pressed"),
+    frames: list[UploadFile] = File([], description="Optional burst while the button was held, for an emergency's live photo"),
+    latitude: float | None = Form(None),
+    longitude: float | None = Form(None),
+    location: str | None = Form(None, max_length=100),
+    battery_level: int | None = Form(None, ge=0, le=100),
+    device: PersonDevice = Depends(paired_device),
+    db: Session = Depends(get_db),
+):
+    """
+    One question, answered aloud. Send audio, a picture, or both; a picture alone is described.
+
+    Always play the WAV that comes back: when something goes wrong it says so, and the
+    X-Error header names the problem.
+    """
+    recording = _read_upload(audio, MAX_AUDIO_BYTES, "recording")
+    picture = _read_upload(image, MAX_IMAGE_BYTES, "picture")
+    burst = read_frames(frames)
+    if picture is None and burst:
+        picture = max(burst, key=len)      # the sharpest
+    if recording is None and picture is None:
+        raise HTTPException(status_code=422, detail="Send audio, image, or both")
+    try:
+        fix = schemas._GpsFix(latitude=latitude, longitude=longitude)
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="latitude and longitude must be valid and sent together")
+    device_id = device.id
+    _check_in(db, device, fix, location, battery_level)
+
+    heard = DESCRIBE
+    try:
+        if recording is not None:
+            heard = speech.transcribe(recording)
+            if not heard:
+                return _spoken(db, device_id, NOT_HEARD, X_Error="nothing heard")
+        reply = ai.chat(device_id, heard, base64.b64encode(picture).decode() if picture else None, burst)
+    except AIUnavailable as exc:
+        log.error("Assistant unavailable: %s", exc)
+        return _spoken(db, device_id, NOT_SET_UP, X_Error=str(exc))
+    except Exception as exc:
+        log.exception("Assistant failed for device %s", device_id)
+        return _spoken(db, device_id, NOT_WORKING, X_Error=type(exc).__name__)
+    return _spoken(db, device_id, reply, X_Transcript=heard)
+
+
+@router.get("/{device_code}/announcement", response_class=Response,
+            responses={200: {"content": {"audio/wav": {}}, "description": "Something to say now"},
+                       204: {"description": "Nothing to say"}})
+def next_announcement(device: PersonDevice = Depends(paired_device), db: Session = Depends(get_db)):
+    """
+    Ask while nobody is speaking, as often as the X-Check-Seconds header says: less often once the
+    wearer has been quiet for two minutes (X-Idle: 1). Asking never uses the AI, so silence costs
+    no tokens. 204 means stay quiet; otherwise play the WAV,
+    e.g. "You have one message from Maria. Do you want me to read it?" The wearer answers with
+    the button, through /voice. This also counts as a check-in.
+    """
+    device_id, person_id = device.id, device.person_id
+    _check_in(db, device)
+    text = inbox.next_announcement(db, person_id)
+    if text is None:
+        idle = ai.is_idle(device_id)
+        return Response(status_code=204, headers={
+            "X-Idle": str(int(idle)), "X-Check-Seconds": str(IDLE_CHECK_SECONDS if idle else CHECK_SECONDS)})
+    ai.note_announcement(device_id, text)
+    return _spoken(db, device_id, text)
+
+
+@router.get("/{device_code}/repeat", response_class=Response,
+            responses={200: {"content": {"audio/wav": {}}, "description": "The last thing said"}})
+def say_again(device: PersonDevice = Depends(paired_device), db: Session = Depends(get_db)):
+    """For the repeat button."""
+    with _last_said_lock:
+        audio = _last_said.get(device.id)
+    if audio is None:
+        return _spoken(db, device.id, "I haven't said anything yet.")
+    return _audio(db, device.id, audio)
+
+
+# ---------------------------------------------------------------- one part at a time, for building the hardware
+
+@router.post("/{device_code}/speak", response_class=Response,
+             responses={200: {"content": {"audio/wav": {}}, "description": "The text read aloud"}})
+def test_speaker(data: schemas.SpeakRequest, device: PersonDevice = Depends(paired_device),
+                 db: Session = Depends(get_db)):
+    """Speaker test: any text as a WAV."""
+    return _spoken(db, device.id, data.text)
+
+
+@router.post("/{device_code}/listen", response_model=schemas.ListenResponse)
+def test_microphone(audio: UploadFile = File(), device: PersonDevice = Depends(paired_device)):
+    """Microphone test: what was understood from a recording."""
+    try:
+        return schemas.ListenResponse(text=speech.transcribe(_read_upload(audio, MAX_AUDIO_BYTES, "recording") or b""))
+    except AIUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except speech.SpeechError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/{device_code}/chat", response_model=schemas.ChatAIResponse)
+def chat_with_assistant(data: schemas.ChatAIRequest, device: PersonDevice = Depends(paired_device),
+                        db: Session = Depends(get_db)):
+    """The same assistant with text in and text out."""
+    device_id = device.id
+    _check_in(db, device, data, data.location)
+    try:
+        reply = ai.chat(device_id, data.message.strip(), data.image_base64)
+    except AIUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception:
+        log.exception("Assistant failed for device %s", device_id)
+        raise HTTPException(status_code=502, detail="The assistant couldn't answer right now. Please try again.")
+    return schemas.ChatAIResponse(reply=reply)
+
+
+@router.delete("/{device_code}/chat", status_code=204)
+def reset_assistant(device: PersonDevice = Depends(paired_device)):
+    """Forget the conversation so far (e.g. when the glasses are switched off)."""
+    ai.forget(device.id)
