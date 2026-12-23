@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.deps import _aware, get_or_create_conversation
-from app.models import Conversation, Message, Reminder
+from app.models import Conversation, Message, Person, Reminder
+from app.phrases import t, weekday_and_month
 
 LOCAL_TZ = ZoneInfo(os.getenv("LOCAL_TIMEZONE", "Asia/Manila"))
 REPLY_WINDOW = timedelta(hours=1)     # a reply goes to the thread of a message heard this recently
@@ -24,17 +25,18 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def spoken_time(moment: datetime) -> str:
+def spoken_time(moment: datetime, language: str = "en") -> str:
     """"8:00 AM", "yesterday at 8:00 AM" or "Friday, December 25 at 8:00 AM", in local time."""
     local, today = _aware(moment).astimezone(LOCAL_TZ), datetime.now(LOCAL_TZ).date()
     clock = local.strftime("%I:%M %p").lstrip("0")
     if local.date() == today:
         return clock
     if local.date() == today + timedelta(days=1):
-        return f"tomorrow at {clock}"
+        return t("tomorrow at {clock}", language, clock=clock)
     if local.date() == today - timedelta(days=1):
-        return f"yesterday at {clock}"
-    return f"{local.strftime('%A, %B')} {local.day} at {clock}"
+        return t("yesterday at {clock}", language, clock=clock)
+    weekday, month = weekday_and_month(local, language)
+    return t("{weekday}, {month} {day} at {clock}", language, weekday=weekday, month=month, day=local.day, clock=clock)
 
 
 # ---------------------------------------------------------------- messages
@@ -48,19 +50,18 @@ def waiting_messages(db: Session, person_id: int) -> list[Message]:
     )
 
 
-def _sender(message: Message) -> str:
-    return message.sender.name if message.sender else "your guardian"
+def _sender(message: Message, language: str = "en") -> str:
+    return message.sender.name if message.sender else t("your guardian", language)
 
 
-def describe_waiting(messages: list[Message]) -> str:
+def describe_waiting(messages: list[Message], language: str = "en") -> str:
     """"one message from Maria", or "3 messages, 2 from Maria and one from Jose"."""
-    counts = Counter(_sender(m) for m in messages)
-    number = lambda n: "one" if n == 1 else str(n)
-    total = f"{number(len(messages))} message{'' if len(messages) == 1 else 's'}"
+    counts = Counter(_sender(m, language) for m in messages)
+    total = t("one message", language) if len(messages) == 1 else t("{count} messages", language, count=len(messages))
     if len(counts) == 1:
-        return f"{total} from {next(iter(counts))}"
-    each = [f"{number(n)} from {name}" for name, n in counts.items()]
-    return f"{total}, {', '.join(each[:-1])} and {each[-1]}"
+        return t("{messages} from {name}", language, messages=total, name=next(iter(counts)))
+    each = [t("{count} from {name}", language, count=t("one", language) if n == 1 else n, name=name) for name, n in counts.items()]
+    return f"{total}, {', '.join(each[:-1])} {t('and', language)} {each[-1]}"
 
 
 def read_waiting(db: Session, person_id: int) -> list[tuple[int, str, str, datetime]]:
@@ -127,18 +128,19 @@ def _finish(reminder: Reminder, now: datetime) -> None:
 
 def next_announcement(db: Session, person_id: int) -> str | None:
     """What to say right now, or None. Each message and reminder is announced once."""
-    now = now_utc()
+    now, language = now_utc(), db.get(Person, person_id).language
     parts = []
     due = [r for r in upcoming_reminders(db, person_id) if _aware(r.due_at) <= now]
     for reminder in due:
         late = now - _aware(reminder.due_at) > LATE_AFTER
-        parts.append(f"Reminder{' for ' + spoken_time(reminder.due_at) if late else ''}: {reminder.text}.")
+        parts.append(t("Reminder for {time}: {text}." if late else "Reminder: {text}.", language,
+                       time=spoken_time(reminder.due_at, language), text=reminder.text))
         _finish(reminder, now)
 
     waiting = waiting_messages(db, person_id)
     if any(m.announced_at is None for m in waiting):
         them = "it" if len(waiting) == 1 else "them"
-        parts.append(f"You have {describe_waiting(waiting)}. Do you want me to read {them}?")
+        parts.append(t(f"You have {{what}}. Do you want me to read {them}?", language, what=describe_waiting(waiting, language)))
         for m in waiting:
             m.announced_at = m.announced_at or now
     if not parts:

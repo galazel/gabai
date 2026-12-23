@@ -1,6 +1,9 @@
 package com.example.myapplication.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,6 +46,9 @@ enum class ChatKind {
 
 private const val POLL_MS = 4_000L
 
+/** Tapping one fills the box, so it can still be changed before sending. */
+private val QUICK_MESSAGES get() = listOf(tr("Where are you?"), tr("Are you okay?"), tr("I'm on my way."), tr("Stay where you are."), tr("Call me when you can."))
+
 @Composable
 fun ChatScreen(kind: ChatKind, targetId: Int, onBack: () -> Unit) {
     val conversation = rememberLoader(kind, targetId) {
@@ -53,7 +59,7 @@ fun ChatScreen(kind: ChatKind, targetId: Int, onBack: () -> Unit) {
         }
     }
 
-    AppScaffold(title = conversation.data?.title ?: "Messages", onBack = onBack) { padding ->
+    AppScaffold(title = conversation.data?.title?.replace("Emergency", tr("Emergency")) ?: tr("Messages"), onBack = onBack) { padding ->
         LoadContent(conversation, Modifier.padding(padding)) { convo ->
             ChatThread(
                 convo,
@@ -78,14 +84,17 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
     var sendError by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    // Initial load, then ask only for messages newer than the last one we have.
+    // Initial load, then only what is new or has changed.
     LaunchedEffect(convo.id) {
         while (true) {
             try {
-                val after = messages.lastOrNull()?.id
-                val fresh = RetrofitClient.api.getMessages(convo.id, after)
-                val known = messages.mapTo(HashSet()) { it.id }
-                messages.addAll(fresh.filter { it.id !in known })
+                // From the first one that wasn't heard yet, to learn when the glasses read it aloud.
+                val waiting = messages.firstOrNull { it.isMine && it.heardAt == null }?.id
+                val after = waiting?.minus(1) ?: messages.lastOrNull()?.id
+                RetrofitClient.api.getMessages(convo.id, after).forEach { new ->
+                    val at = messages.indexOfFirst { it.id == new.id }
+                    if (at < 0) messages.add(new) else if (messages[at] != new) messages[at] = new
+                }
                 loaded = true
                 loadError = null
             } catch (e: Exception) {
@@ -122,14 +131,14 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
             when {
                 !loaded && loadError != null -> EmptyState(
                     icon = Icons.Default.ChatBubbleOutline,
-                    title = "Couldn't load messages",
+                    title = tr("Couldn't load messages"),
                     message = loadError!!
                 )
                 !loaded -> CircularProgressIndicator(color = Brand, modifier = Modifier.align(Alignment.Center))
                 messages.isEmpty() -> EmptyState(
                     icon = Icons.Default.ChatBubbleOutline,
-                    title = "No messages yet",
-                    message = "The glasses announce your message and read it when asked. Replies show up here."
+                    title = tr("No messages yet"),
+                    message = tr("The glasses announce your message and read it when asked. Replies show up here.")
                 )
                 else -> LazyColumn(
                     state = listState,
@@ -151,6 +160,26 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
             )
         }
 
+        if (loaded && draft.isEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = Dimens.ScreenPadding, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QUICK_MESSAGES.forEach { text ->
+                    SuggestionChip(
+                        onClick = { draft = text },
+                        label = { Text(text, style = MaterialTheme.typography.labelMedium) },
+                        shape = CircleShape,
+                        colors = SuggestionChipDefaults.suggestionChipColors(containerColor = Surface, labelColor = Brand),
+                        border = BorderStroke(1.dp, Line)
+                    )
+                }
+            }
+        }
+
         Surface(color = Surface, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -162,7 +191,7 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { if (it.length <= 2000) draft = it },
-                    placeholder = { Text("Type a message…", color = InkSubtle, style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text(tr("Message for the glasses to read"), color = InkSubtle, style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(24.dp),
                     maxLines = 4,
@@ -188,7 +217,7 @@ private fun ChatThread(convo: ConversationDto, modifier: Modifier) {
                     if (sending) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("Send"), tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -222,7 +251,7 @@ private fun ChatMessageBubble(message: MessageDto) {
                 RetrofitClient.absoluteUrl(message.mediaUrl)?.let { url ->
                     AsyncImage(
                         model = url,
-                        contentDescription = "Photo",
+                        contentDescription = tr("Photo"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -237,6 +266,15 @@ private fun ChatMessageBubble(message: MessageDto) {
             }
         }
         Spacer(Modifier.height(2.dp))
-        Text(formatServerTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = InkSubtle)
+        val heard = message.heardAt?.let { formatServerTime(it) }
+        Text(
+            when {
+                !mine -> formatServerTime(message.createdAt)
+                heard == null -> tr("{0}, not heard yet", formatServerTime(message.createdAt))
+                else -> tr("Heard {0}", heard.midSentence())
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (heard != null && mine) Brand else InkSubtle
+        )
     }
 }

@@ -21,7 +21,9 @@ def list_persons(user: User = Depends(get_current_user), db: Session = Depends(g
 
 @router.post("", response_model=schemas.PersonOut, status_code=201)
 def create_person(data: schemas.PersonIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    person = Person(full_name=data.full_name, relationship_label=data.relationship, address=data.address)
+    person = Person(full_name=data.full_name, relationship_label=data.relationship, address=data.address,
+                    home_latitude=data.home_latitude, home_longitude=data.home_longitude,
+                    language=data.language)
     db.add(person)
     db.flush()
     db.add(UserPerson(user_id=user.id, person_id=person.id))
@@ -43,8 +45,14 @@ def update_person(person_id: int, data: schemas.PersonUpdate,
         person.full_name = data.full_name
     if data.relationship is not None:
         person.relationship_label = data.relationship
+    if data.home_latitude is not None:
+        person.home_latitude, person.home_longitude = data.home_latitude, data.home_longitude
+    elif data.address is not None and data.address != person.address:
+        person.home_latitude = person.home_longitude = None      # the old pin isn't this address
     if data.address is not None:
         person.address = data.address
+    if data.language is not None:
+        person.language = data.language
     db.commit()
     db.refresh(person)
     return person_out(db, person)

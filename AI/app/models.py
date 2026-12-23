@@ -22,6 +22,7 @@ class User(Base):
     phone = Column(String, nullable=True)
     hashed_password = Column(String, nullable=True)  # Null if signed up via Google
     auth_provider = Column(String, default="LOCAL")  # "LOCAL" or "GOOGLE"
+    language = Column(String(3), nullable=False, default="en", server_default="en")   # of the app: en | fil | ceb
 
     persons = relationship("Person", secondary="user_persons", back_populates="guardians")
 
@@ -34,6 +35,9 @@ class Person(Base):
     full_name = Column(String(50), nullable=False)
     relationship_label = Column("relationship", String(30), nullable=False, default="Child")
     address = Column(String(100), nullable=False)
+    home_latitude = Column(Float, nullable=True)          # the address on the map, as picked by the guardian
+    home_longitude = Column(Float, nullable=True)
+    language = Column(String(3), nullable=False, default="en", server_default="en")   # the glasses speak it: en | fil | ceb
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     guardians = relationship("User", secondary="user_persons", back_populates="persons")

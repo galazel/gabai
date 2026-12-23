@@ -83,8 +83,7 @@ A suggested layout that has **not been tried on a real board yet**: check it aga
 
 ## Set it up on your own laptop
 
-Do this once, to build and test the glasses without the team's laptop. You need Windows, Git and Python 3.13. The repo has no
-ESP32 firmware: you write that, following section 3.
+Do this once, to build and test the glasses without the team's laptop. You need Windows, Git and Python 3.13.
 
 1. Get the project and install it:
 
@@ -111,8 +110,42 @@ ESP32 firmware: you write that, following section 3.
    3. Run `POST /api/persons` with any name, relationship and address. Note the `id`.
    4. Run `POST /api/persons/{person_id}/device` with that `id` and the code `GABAI-SAMPLE1`.
 
-Use your own laptop's address and `GABAI-SAMPLE1` in the firmware, and wherever this guide shows another address or code. Your
+Use your own laptop's address and `GABAI-SAMPLE1` in the firmware's `config.h`, and wherever this guide shows another address or code. Your
 data stays on your laptop and won't show in the team's app. When the parts are combined, change the server address and the code.
+
+## Put the code on the glasses
+
+The code is in `glasses/gabai_glasses`. It builds without errors for this board, and was tested on a laptop with pretend
+buttons, microphone and camera against the real server. It has **not run on a real board yet**.
+
+1. In `glasses/gabai_glasses`, copy `config.example.h`, name the copy `config.h`, and fill in the Wi-Fi, the laptop's address and
+   the glasses code. Git ignores `config.h`, so your password isn't uploaded.
+2. Upload it with one of these:
+   - **Arduino IDE:** in Boards Manager install **esp32 by Espressif Systems**, version 3.3.x (3.3.12 was used). Open `gabai_glasses.ino`, choose
+     the board **XIAO_ESP32S3**, set **Tools > PSRAM > OPI PSRAM**, and press Upload.
+   - **PlatformIO:** open the `glasses` folder and press Upload. The first time it downloads a few GB.
+3. Open the Serial Monitor at 115200. It should say "Connected to the server". If not, type `i`.
+
+| File | What it has |
+|---|---|
+| `config.h` | Wi-Fi, server address, glasses code. `CAMERA_UPSIDE_DOWN` and `KEEP_CAMERA_ON` if the camera needs them |
+| `settings.h` | Pins and times |
+| `gabai_glasses.ino` | What happens for each button, in walking mode and in an emergency |
+| `controls.cpp` | Buttons, light, battery, GPS |
+| `camera.cpp`, `sound.cpp` | Camera; microphone and speaker |
+| `gabai_api.cpp` | Everything sent to the server and played back |
+
+The wearer can't see a light, so the glasses beep:
+
+| Sound | Meaning |
+|---|---|
+| One short beep | Speak now |
+| A soft tick every few seconds | Still thinking |
+| Two beeps going up | Connected to the server |
+| Two beeps going down | The server can't be reached |
+| Three beeps | Walking mode can't see: don't rely on it |
+| One long beep | Emergency noticed, sending the alert |
+| Three quick beeps going up | The alert was sent |
 
 ## 1. Start the server
 
@@ -129,7 +162,7 @@ From the `AI` folder:
   `MyApplication/app/.env`, then rebuild the app. It can change when you change networks.
 
 Settings in `AI/.env`: `OPEN_ROUTER_KEY` (required), and optionally `AI_MODEL`, `STT_MODEL`, `TTS_MODEL`,
-`TTS_VOICE`, `WALK_MODEL` (a faster model for walking mode), `WALK_LOOK_SECONDS` (3), `IDLE_AFTER_SECONDS` (120), `LOCAL_TIMEZONE` (Asia/Manila) and `DEVICE_API_KEY` (if set,
+`TTS_VOICE`, `MAX_QUESTIONS_PER_MINUTE` (12), `MAX_QUESTIONS_PER_DAY` (400), `WALK_MODEL` (a faster model for walking mode), `WALK_LOOK_SECONDS` (3), `IDLE_AFTER_SECONDS` (120), `LOCAL_TIMEZONE` (Asia/Manila) and `DEVICE_API_KEY` (if set,
 send it from the glasses in an `X-Device-Key` header; without it, anyone on the network who knows the
 code can act as the glasses).
 
@@ -147,6 +180,8 @@ JPEGs one by one.
 
 ## 3. What the firmware must do
 
+The code in `glasses` already does all of this. Read this section to change it, or to write your own.
+
 `CODE` is the code paired in the app. Give the ESP32 HTTP client a timeout of at least 60 seconds.
 
 | When | Request | Then |
@@ -160,7 +195,7 @@ JPEGs one by one.
 | Walking mode is on | `POST /api/ai_conversations/CODE/look` | `204`: stay quiet. `200`: a warning, play the WAV at once |
 
 **Talk.** When the button goes down, take a JPEG and start recording. When it comes up, send both.
-Always send the picture: that is how "What is this?" works. The body is `multipart/form-data`:
+Always send a picture, as `image` or `frames`: that is how "What is this?" works. The body is `multipart/form-data`:
 
 | Field | Content |
 |---|---|
@@ -237,17 +272,19 @@ the person. The alert doesn't wait for it.
 
 ## 4. Build one part at a time
 
-1. **Wi-Fi:** send `status`. The app shows the person Online.
-2. **Speaker:** `POST /api/ai_conversations/CODE/speak` with `{"text": "Hello"}` and play the WAV. This works
-   even without an AI key, using the laptop's voice.
-3. **Microphone:** send `audio` to `POST /api/ai_conversations/CODE/listen`. It answers with the words it heard.
-4. **Camera:** send only `image` to `/voice`. It describes the picture.
+Type the letters in the Serial Monitor.
+
+1. **Wi-Fi:** `i` shows the Wi-Fi, PSRAM, battery, GPS and buttons. The app shows the person Online.
+2. **Speaker:** `s` says "Hello. The speaker works." (`/speak`). This works even without an AI key, using the laptop's voice.
+3. **Microphone:** `m` records for 4 seconds and shows the words the server heard (`/listen`). Needs the AI key.
+4. **Camera:** `c` takes a picture, and the glasses describe it (`/voice` with only a picture). Needs the AI key.
 5. **Emergency:** hold the repeat button, and check that the alert reaches the phone before the pictures do.
-6. **Everything:** button, recording and picture together, then `/announcement`.
-7. **Battery level and GPS**, sent with `status`.
+6. **Everything:** hold the talk button and ask "What is this?". Then send a message from the app and wait for the glasses to announce it.
+7. **Battery level and GPS**, sent with `status`. Test GPS outdoors: the first position can take a few minutes. The glasses send only
+   the position; the server finds the street name. To try a position without the module, run `simulate_glasses.py` and type
+   `/at 10.3236 123.9420`.
 8. **Walking mode:** indoors first, with a box on the floor. Then turn off the Wi-Fi and check that the glasses beep.
 
 Interactive pages for trying each request: `http://localhost:8000/docs`
 
-Turn on PSRAM ("OPI PSRAM") in the board settings: the recording and pictures don't fit in normal memory. Keep the
-Wi-Fi name and password, server address and glasses code together at the top of the firmware, as they will change.
+Turn on PSRAM ("OPI PSRAM") in the board settings: the recording and pictures don't fit in normal memory.

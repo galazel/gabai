@@ -1,5 +1,6 @@
 package com.example.myapplication.screens
 
+import com.example.myapplication.ui.Language
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,7 @@ import com.example.myapplication.R
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.launch
+import com.example.myapplication.ui.tr
 
 private data class OnboardingPage(
     val image: Int,
@@ -27,21 +29,21 @@ private data class OnboardingPage(
     val imageScale: ContentScale = ContentScale.Crop
 )
 
-private val pages = listOf(
+private val pages get() = listOf(
     OnboardingPage(
         R.drawable.onboarding_stay_connected,
-        "Stay connected to your loved ones",
-        "Keep track of shared locations and stay informed about your loved one's journey."
+        tr("Stay connected to your loved ones"),
+        tr("Keep track of shared locations and stay informed about your loved one's journey.")
     ),
     OnboardingPage(
         R.drawable.journey,
-        "Stay updated on their journey",
-        "View shared locations, monitor planned destinations, and get arrival or missed-arrival notifications."
+        tr("Stay updated on their journey"),
+        tr("View shared locations, monitor planned destinations, and get arrival or missed-arrival notifications.")
     ),
     OnboardingPage(
         R.drawable.app_logo,
-        "Help is just a tap away",
-        "Receive emergency alerts, reach your loved one, and respond when they need assistance.",
+        tr("Help is just a tap away"),
+        tr("Receive emergency alerts, reach your loved one, and respond when they need assistance."),
         imageScale = ContentScale.Fit
     )
 )
@@ -53,6 +55,7 @@ fun OnboardingScreen(
 ) {
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val isLast = pagerState.currentPage == pages.lastIndex
 
     Column(
@@ -64,11 +67,12 @@ fun OnboardingScreen(
     ) {
         // Skip jumps straight to the last page, where the account buttons live.
         Box(Modifier.fillMaxWidth().height(48.dp)) {
+            LanguageButton(onSelect = { Language.choose(context, it) }, modifier = Modifier.align(Alignment.CenterStart))
             if (!isLast) {
                 TextButton(
                     onClick = { scope.launch { pagerState.animateScrollToPage(pages.lastIndex) } },
                     modifier = Modifier.align(Alignment.CenterEnd)
-                ) { Text("Skip", style = MaterialTheme.typography.labelMedium, color = InkMuted) }
+                ) { Text(tr("Skip"), style = MaterialTheme.typography.labelMedium, color = InkMuted) }
             }
         }
 
@@ -114,16 +118,16 @@ fun OnboardingScreen(
         )
 
         if (isLast) {
-            PrimaryButton("Create account", onClick = onCreateAccount)
+            PrimaryButton(tr("Create account"), onClick = onCreateAccount)
             Spacer(Modifier.height(Dimens.ItemGap))
-            SecondaryButton("I already have an account", onClick = onSignIn)
+            SecondaryButton(tr("I already have an account"), onClick = onSignIn)
         } else {
             PrimaryButton(
-                "Next",
+                tr("Next"),
                 onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } }
             )
             Spacer(Modifier.height(Dimens.ItemGap))
-            SecondaryButton("Sign in", onClick = onSignIn)
+            SecondaryButton(tr("Sign in"), onClick = onSignIn)
         }
         Spacer(Modifier.height(Dimens.FieldGap))
     }

@@ -10,16 +10,16 @@ import binascii
 import json
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from sqlalchemy.orm import Session, object_session
 
-from app import emergency, inbox, schemas, walking
+from app import emergency, inbox, schemas, walking, whereabouts
 from app.database import get_db
 from app.models import EmergencyAlert, PersonDevice, PlannedTrip, TripPoint
-from app.deps import apply_trip_status, record_trip_point, track_trip
+from app.deps import _aware, apply_trip_status, record_trip_point, track_trip
 
 router = APIRouter(prefix="/api/devices", tags=["devices (glasses)"])
 
@@ -28,6 +28,7 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 NORMAL_VOLUME = 60
 MAX_FRAMES = 20       # per burst
 FRAME_MS = 200        # 5 pictures a second
+OLD_FIX = timedelta(minutes=5)     # an alert says how old its position is after this
 
 
 def paired_device(
@@ -63,11 +64,21 @@ def _store(raw: bytes) -> str:
     return f"/uploads/alerts/{name}"
 
 
-def _record_fix(device: PersonDevice, data: schemas._GpsFix, now: datetime, track: bool = True) -> None:
-    """Save a GPS fix as the glasses' position and, if a trip is in progress, on its path."""
+def _record_fix(device: PersonDevice, data: schemas._GpsFix, now: datetime, track: bool = True,
+                location: str | None = None) -> None:
+    """
+    Save a GPS fix as the glasses' position and, if a trip is in progress, on its path.
+
+    `location` is the place's name if the sender knows it; otherwise it is looked up.
+    """
+    if location:
+        device.last_location = location
     if data.has_fix:
         device.latitude, device.longitude = data.latitude, data.longitude
         device.location_updated_at = now
+        if location:
+            whereabouts.named(device.id, (data.latitude, data.longitude))
+        whereabouts.follow(object_session(device), device)
         if track:
             record_trip_point(object_session(device), device, now)
 
@@ -79,12 +90,22 @@ def create_alert(db: Session, device: PersonDevice, title: str, description: str
     """Raise an alert to every guardian, with the last known position if none is given."""
     if latitude is None:
         latitude, longitude = device.latitude, device.longitude
+        fixed_at = _aware(device.location_updated_at)
+        if latitude is not None and fixed_at and datetime.now(timezone.utc) - fixed_at > OLD_FIX:
+            note = f"The position is from {inbox.spoken_time(fixed_at)}, so they may have moved."
+            if description and description.rstrip()[-1:] not in ".!?":
+                description = description.rstrip() + "."
+            description = f"{description} {note}" if description else note
+    if location is None:
+        location = device.last_location if latitude is None else whereabouts.name_at(device, (latitude, longitude))
     alert = EmergencyAlert(
         person_id=device.person_id, severity=severity, title=title, description=description,
         image_url=_save_image(image_base64) if image_base64 else image_url,
-        location_detected=location or device.last_location, latitude=latitude, longitude=longitude,
+        location_detected=location, latitude=latitude, longitude=longitude,
     )
     db.add(alert)
+    if location is None and latitude is not None:
+        whereabouts.name_alert(db, alert)
     return alert
 
 
@@ -99,10 +120,8 @@ def report_status(data: schemas.DeviceStatusIn, device: PersonDevice = Depends(p
     device.status = data.status
     if data.battery_level is not None:
         device.battery_level = data.battery_level
-    if data.location:
-        device.last_location = data.location
     now = datetime.now(timezone.utc)
-    _record_fix(device, data, now)
+    _record_fix(device, data, now, location=data.location)
     device.last_seen_at = now
     db.commit()
     return schemas.DeviceStatusOut(volume=NORMAL_VOLUME if device.volume is None else device.volume,
@@ -113,12 +132,10 @@ def report_status(data: schemas.DeviceStatusIn, device: PersonDevice = Depends(p
 @router.post("/{device_code}/alerts", status_code=201)
 def raise_alert(data: schemas.DeviceAlertIn, device: PersonDevice = Depends(paired_device),
                 db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    _record_fix(device, data, now, location=data.location)
     alert = create_alert(db, device, data.title, data.description, data.severity, data.image_base64,
                          data.image_url, data.location, data.latitude, data.longitude)
-    if data.location:
-        device.last_location = data.location
-    now = datetime.now(timezone.utc)
-    _record_fix(device, data, now)
     device.last_seen_at = now
     device.status = "online"
     db.commit()

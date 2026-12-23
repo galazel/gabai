@@ -1,5 +1,6 @@
 package com.example.myapplication.screens
 
+import com.example.myapplication.ui.Language
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +32,7 @@ fun EditProfileScreen(onSignOut: () -> Unit) {
     val loader = rememberLoader { RetrofitClient.api.getProfile() }
     var confirmSignOut by remember { mutableStateOf(false) }
 
-    AppScaffold(title = "My profile") { padding ->
+    AppScaffold(title = tr("My profile")) { padding ->
         LoadContent(loader, Modifier.padding(padding)) { profile ->
             ProfileForm(
                 profile = profile,
@@ -48,11 +49,11 @@ fun EditProfileScreen(onSignOut: () -> Unit) {
 
     if (confirmSignOut) {
         AppDialog(
-            title = "Sign out?",
-            description = "You'll stop receiving alerts on this phone until you sign in again.",
+            title = tr("Sign out?"),
+            description = tr("You'll stop receiving alerts on this phone until you sign in again."),
             icon = Icons.AutoMirrored.Filled.Logout,
             onDismiss = { confirmSignOut = false },
-            confirmText = "Sign out",
+            confirmText = tr("Sign out"),
             onConfirm = {
                 confirmSignOut = false
                 onSignOut()
@@ -106,11 +107,11 @@ private fun ProfileForm(
                 val res = RetrofitClient.api.updateProfile(body)
                 // The token is tied to the email, so the server sends a fresh one.
                 SessionManager.saveSession(context, res.accessToken, res.email, res.name)
-                onSaved(UserProfile(res.id, res.email, res.name, res.phone, res.provider))
+                onSaved(UserProfile(res.id, res.email, res.name, res.phone, res.provider, res.language))
                 newPassword = ""
                 confirmPassword = ""
                 submitted = false
-                Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Profile updated"), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 error = friendlyError(e)
             } finally {
@@ -127,18 +128,31 @@ private fun ProfileForm(
         PersonAvatar(name.ifBlank { profile.name }, size = 112.dp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(8.dp))
         Text(
-            if (isGoogle) "Signed in with Google" else "Signed in with email",
+            if (isGoogle) tr("Signed in with Google") else tr("Signed in with email"),
             style = MaterialTheme.typography.bodySmall,
             color = InkMuted,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
 
         Spacer(Modifier.height(Dimens.SectionGap))
-        SectionHeader("Account details")
+        ChoiceField(
+            label = tr("Language of the app"),
+            selected = Language.current,
+            options = AppLanguage.entries,
+            onSelect = {
+                Language.choose(context, it)
+                scope.launch { Language.sync(context) }
+            },
+            text = { it.label },
+            supportingText = tr("Alerts, messages and the AI's explanations use it too.")
+        )
+
+        Spacer(Modifier.height(Dimens.SectionGap))
+        SectionHeader(tr("Account details"))
         Spacer(Modifier.height(Dimens.ItemGap))
 
         FormField(
-            label = "Full name",
+            label = tr("Full name"),
             value = name,
             onValueChange = { name = it },
             error = nameError().takeIf { submitted },
@@ -146,32 +160,32 @@ private fun ProfileForm(
         )
         Spacer(Modifier.height(Dimens.FieldGap))
         FormField(
-            label = "Email",
+            label = tr("Email"),
             value = email,
             onValueChange = { email = it },
             error = emailError().takeIf { submitted },
             keyboardType = KeyboardType.Email,
             enabled = !isGoogle,
-            supportingText = if (isGoogle) "Managed by your Google account" else null
+            supportingText = if (isGoogle) tr("Managed by your Google account") else null
         )
 
         if (!isGoogle) {
             Spacer(Modifier.height(Dimens.SectionGap))
-            SectionHeader("Change password")
+            SectionHeader(tr("Change password"))
             Spacer(Modifier.height(Dimens.ItemGap))
 
             FormField(
-                label = "New password",
+                label = tr("New password"),
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                placeholder = "Leave blank to keep current",
+                placeholder = tr("Leave blank to keep current"),
                 error = passwordError().takeIf { submitted },
                 isPassword = true
             )
             if (newPassword.isNotEmpty()) {
                 Spacer(Modifier.height(Dimens.FieldGap))
                 FormField(
-                    label = "Confirm new password",
+                    label = tr("Confirm new password"),
                     value = confirmPassword,
                     onValueChange = { confirmPassword = it },
                     error = confirmError().takeIf { submitted || confirmPassword.isNotEmpty() },
@@ -186,10 +200,10 @@ private fun ProfileForm(
         }
 
         Spacer(Modifier.height(Dimens.SectionGap))
-        PrimaryButton("Save changes", onClick = ::save, enabled = changed, loading = saving)
+        PrimaryButton(tr("Save changes"), onClick = ::save, enabled = changed, loading = saving)
         Spacer(Modifier.height(Dimens.ItemGap))
         SecondaryButton(
-            "Sign out",
+            tr("Sign out"),
             onClick = onSignOut,
             icon = Icons.AutoMirrored.Filled.Logout,
             contentColor = Danger

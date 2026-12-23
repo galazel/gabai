@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+from app.phrases import Language
+
 
 def _strip(v):
     return v.strip() if isinstance(v, str) else v
@@ -17,6 +19,7 @@ class ProfileOut(BaseModel):
     name: str
     phone: str | None
     provider: str
+    language: str
 
 
 class ProfileUpdate(BaseModel):
@@ -24,6 +27,7 @@ class ProfileUpdate(BaseModel):
     email: EmailStr | None = None
     phone: str | None = Field(None, max_length=20)
     new_password: str | None = Field(None, min_length=8, max_length=128)
+    language: Language | None = None      # of the app, and of the AI's explanation of an alert
 
     _s = field_validator("name", "phone", mode="before")(_strip)
 
@@ -35,18 +39,32 @@ class ProfileUpdateOut(ProfileOut):
 
 # ---------------------------------------------------------------- persons & devices
 
-class PersonIn(BaseModel):
+class _HomePin(BaseModel):
+    """Where the address is on the map; latitude and longitude must come together."""
+    home_latitude: float | None = Field(None, ge=-90, le=90)
+    home_longitude: float | None = Field(None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.home_latitude is None) != (self.home_longitude is None):
+            raise ValueError("Send home_latitude and home_longitude together")
+        return self
+
+
+class PersonIn(_HomePin):
     full_name: str = Field(min_length=2, max_length=50)
     relationship: str = Field(min_length=1, max_length=30)
     address: str = Field(min_length=1, max_length=100)
+    language: Language = "en"      # what the glasses speak
 
     _s = field_validator("full_name", "relationship", "address", mode="before")(_strip)
 
 
-class PersonUpdate(BaseModel):
+class PersonUpdate(_HomePin):
     full_name: str | None = Field(None, min_length=2, max_length=50)
     relationship: str | None = Field(None, min_length=1, max_length=30)
     address: str | None = Field(None, min_length=1, max_length=100)
+    language: Language | None = None
 
     _s = field_validator("full_name", "relationship", "address", mode="before")(_strip)
 
@@ -74,8 +92,12 @@ class PersonOut(BaseModel):
     full_name: str
     relationship: str
     address: str
+    home_latitude: float | None
+    home_longitude: float | None
+    language: str
     device: DeviceOut | None
     unread_alerts: int
+    open_alerts: int          # nobody has said yet that they are handling these
     active_trip: TripSummary | None
 
 
@@ -199,6 +221,7 @@ class MessageOut(BaseModel):
     sender_name: str
     is_mine: bool
     from_device: bool
+    heard_at: datetime | None = None   # when the glasses read a guardian's message aloud
     created_at: datetime
 
 
@@ -297,5 +320,6 @@ class NewMessageOut(BaseModel):
 class NotificationsOut(BaseModel):
     last_alert_id: int             # send these back next time as after_alert / after_message
     last_message_id: int
+    open_alert_ids: list[int]      # the phone stops ringing for any alert that isn't here
     alerts: list[AlertOut]
     messages: list[NewMessageOut]

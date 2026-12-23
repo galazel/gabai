@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/user", tags=["user"])
 
 def _profile(user: User) -> dict:
     return {"id": user.id, "email": user.email, "name": user.name, "phone": user.phone,
-            "provider": user.auth_provider}
+            "provider": user.auth_provider, "language": user.language}
 
 
 @router.get("/profile", response_model=schemas.ProfileOut)
@@ -35,6 +35,8 @@ def update_profile(data: schemas.ProfileUpdate, user: User = Depends(get_current
         user.name = data.name
     if data.phone is not None:
         user.phone = data.phone or None
+    if data.language is not None:
+        user.language = data.language
     if data.new_password is not None:
         if user.auth_provider == "GOOGLE":
             raise HTTPException(status_code=400, detail="Google accounts sign in with Google, not a password")

@@ -12,7 +12,16 @@ fun openMessage(context: Context, number: String) {
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "No messaging app found", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, tr("No messaging app found"), Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Opens the phone's dialler with [number] typed in; the person still has to press call. */
+fun openDialler(context: Context, number: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, tr("This device can't make calls. Dial {0} on a phone.", number), Toast.LENGTH_LONG).show()
     }
 }
 
@@ -31,7 +40,7 @@ fun openDirections(context: Context, latitude: Double, longitude: Double, label:
         } catch (_: ActivityNotFoundException) {
         }
     }
-    Toast.makeText(context, "No maps app found", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, tr("No maps app found"), Toast.LENGTH_SHORT).show()
 }
 
 /**

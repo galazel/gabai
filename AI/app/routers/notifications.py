@@ -1,9 +1,9 @@
 """What the guardian's phone should notify about: new alerts and new messages from the glasses."""
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app import schemas
+from app import auth, schemas
 from app.database import get_db
 from app.deps import alert_out, get_current_user, user_person_ids
 from app.models import Conversation, EmergencyAlert, Message, Person, User
@@ -13,12 +13,19 @@ router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 @router.get("", response_model=schemas.NotificationsOut)
 def new_notifications(
+    response: Response,
     after_alert: int | None = Query(None),
     after_message: int | None = Query(None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    new_token: str | None = Depends(auth.renewed_token),
 ):
-    """Polled by the app. The first call (nothing sent) only returns where to start from."""
+    """
+    Polled by the app. The first call (nothing sent) only returns where to start from.
+    An X-New-Token header replaces the app's token before the old one expires.
+    """
+    if new_token:
+        response.headers["X-New-Token"] = new_token
     ids = user_person_ids(db, user)
     alerts = db.query(EmergencyAlert).filter(EmergencyAlert.person_id.in_(ids))
     messages = (db.query(Message, Conversation, Person.full_name)
@@ -46,6 +53,7 @@ def new_notifications(
     return schemas.NotificationsOut(
         last_alert_id=new_alerts[-1].id if new_alerts else after_alert,
         last_message_id=new_messages[-1][0].id if new_messages else after_message,
+        open_alert_ids=[i for (i,) in alerts.filter(EmergencyAlert.status == "active").with_entities(EmergencyAlert.id)],
         alerts=[alert_out(a) for a in new_alerts],
         messages=[schemas.NewMessageOut(id=m.id, person_name=name, content=m.content, **chat(c))
                   for m, c, name in new_messages],

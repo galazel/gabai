@@ -16,7 +16,8 @@ from app.routers import ai_conversations, alerts, conversations, devices, notifi
 Base.metadata.create_all(bind=engine)
 # Columns added after the first release: add them to existing databases.
 _NEW_COLUMNS = {
-    "users": {"phone": "VARCHAR"},
+    "users": {"phone": "VARCHAR", "language": "VARCHAR(3) DEFAULT 'en' NOT NULL"},
+    "persons": {"home_latitude": "FLOAT", "home_longitude": "FLOAT", "language": "VARCHAR(3) DEFAULT 'en' NOT NULL"},
     "person_devices": {"latitude": "FLOAT", "longitude": "FLOAT",
                        "location_updated_at": "TIMESTAMP WITH TIME ZONE", "volume": "INTEGER",
                        "walking_until": "TIMESTAMP WITH TIME ZONE"},

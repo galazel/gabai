@@ -1,5 +1,8 @@
 package com.example.myapplication.navigation
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import com.example.myapplication.ui.Language
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -38,6 +41,7 @@ import com.example.myapplication.api_service.AuthResponse
 import com.example.myapplication.api_service.SessionManager
 import com.example.myapplication.notifications.AlertWatchService
 import com.example.myapplication.screens.*
+import com.example.myapplication.ui.tr
 
 /** Every route in the app, in one place. Routes with {id} are built with the helpers below. */
 object Routes {
@@ -158,14 +162,22 @@ fun AppNavigation(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     val showBottomBar = currentRoute in TopLevelDestination.routes
     if (currentRoute != null) AskPermissions(signedIn = SessionManager.isLoggedIn(context))
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     // If the server rejects our token (expired / account removed), go back to sign in.
     LaunchedEffect(Unit) {
         AuthEvents.sessionExpired.collect {
-            AlertWatchService.stop(context)
-            Toast.makeText(context, "Your session has ended. Please sign in again.", Toast.LENGTH_LONG).show()
+            // In the background nobody sees this screen change, so the service is left to say it in a notification.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                AlertWatchService.stop(context)
+                Toast.makeText(context, tr("Your session has ended. Please sign in again."), Toast.LENGTH_LONG).show()
+            }
             navController.resetTo(Routes.SIGN_IN)
         }
     }
+
+    // The AI explains alerts in the language of the account.
+    val signedIn = currentRoute != null && SessionManager.isLoggedIn(context)
+    LaunchedEffect(signedIn) { if (signedIn) Language.sync(context) }
 
     LaunchedEffect(openRoute) {
         if (openRoute != null) {
@@ -319,7 +331,9 @@ fun AppNavigation(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                 LaunchedEffect(Unit) { AlertWatchService.start(context) }
                 DashboardScreen(
                     onOpenPerson = { navController.from(entry) { navigate(Routes.childProfile(it)) } },
-                    onOpenAlerts = { navController.from(entry) { navigate(Routes.alerts()) } }
+                    onMessage = { navController.from(entry) { navigate(Routes.chat(ChatKind.Person, it)) } },
+                    onOpenAlerts = { navController.from(entry) { navigate(Routes.alerts()) } },
+                    onOpenAlert = { navController.from(entry) { navigate(Routes.alertDetail(it)) } }
                 )
             }
 

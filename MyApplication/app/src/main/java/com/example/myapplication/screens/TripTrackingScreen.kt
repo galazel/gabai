@@ -12,15 +12,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -107,7 +104,7 @@ fun TripTrackingScreen(
 
     val trip = loader.data
     if (trip == null) {
-        AppScaffold(title = "Trip", onBack = onBack) { padding ->
+        AppScaffold(title = tr("Trip"), onBack = onBack) { padding ->
             LoadContent(loader, Modifier.padding(padding)) { }
         }
     } else {
@@ -138,11 +135,11 @@ fun TripTrackingScreen(
 
     if (confirmCancel) {
         AppDialog(
-            title = "Cancel this trip?",
-            description = "Tracking stops and the trip is marked as cancelled.",
+            title = tr("Cancel this trip?"),
+            description = tr("Tracking stops and the trip is marked as cancelled."),
             icon = Icons.Default.Cancel,
-            confirmText = "Cancel trip",
-            dismissText = "Keep",
+            confirmText = tr("Cancel trip"),
+            dismissText = tr("Keep"),
             destructive = true,
             confirmLoading = updating,
             onDismiss = { if (!updating) confirmCancel = false },
@@ -175,16 +172,10 @@ private fun TripDto.expectedArrivalMillis(): Long? {
     return typicalMinutes?.let { started + it * 60_000L }
 }
 
-private fun clock(millis: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(millis)
+private fun clock(millis: Long): String = SimpleDateFormat("h:mm a", Language.locale).format(millis)
 
-/** "18:42" (min:sec) under an hour, else "1 h 05". */
-private fun countdown(millis: Long): String {
-    val total = (millis / 1000).coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d h %02d".format(h, m) else "%02d:%02d".format(m, s)
-}
+/** "18 min" or "1 h 5 min". The estimate isn't exact enough to count seconds. */
+private fun countdown(millis: Long): String = formatDuration(((millis + 59_999) / 60_000 * 60).toInt())
 
 @Composable
 private fun TripLiveView(
@@ -214,7 +205,7 @@ private fun TripLiveView(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+            MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Back"), onClick = onBack)
             Spacer(Modifier.width(10.dp))
             Column(
                 Modifier
@@ -226,7 +217,7 @@ private fun TripLiveView(
             ) {
                 Text(trip.title, style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${trip.personName} → ${trip.location}",
+                    tr("{0} to {1}", trip.personName, trip.location),
                     style = MaterialTheme.typography.labelSmall, color = InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -265,9 +256,9 @@ private fun TripMap(trip: TripDto, bottomPadding: Dp, modifier: Modifier) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     when {
-                        !BuildConfig.HAS_MAPS_KEY -> "Map unavailable: add GOOGLE_MAP to app/.env"
-                        trip.device == null -> "Pair glasses to see ${trip.personName} on the map"
-                        else -> "Waiting for the glasses' location"
+                        !BuildConfig.HAS_MAPS_KEY -> tr("Map unavailable: add GOOGLE_MAP to app/.env")
+                        trip.device == null -> tr("Pair glasses to see {0} on the map", trip.personName)
+                        else -> tr("Waiting for the glasses' location")
                     },
                     style = MaterialTheme.typography.bodyMedium, color = InkMuted
                 )
@@ -342,8 +333,8 @@ private fun TripMap(trip: TripDto, bottomPadding: Dp, modifier: Modifier) {
                 MarkerComposable(
                     startedAt ?: "",
                     state = remember(start) { MarkerState(start) },
-                    title = "Starting point",
-                    snippet = startedAt?.let { "${trip.personName} left at $it" } ?: trip.personName,
+                    title = tr("Starting point"),
+                    snippet = startedAt?.let { tr("{0} left at {1}", trip.personName, it) } ?: trip.personName,
                     zIndex = 1f,
                 ) { StartPin(startedAt) }
             }
@@ -354,12 +345,12 @@ private fun TripMap(trip: TripDto, bottomPadding: Dp, modifier: Modifier) {
                     trip.location, arrivedAt ?: "",
                     state = remember(destination) { MarkerState(destination) },
                     title = trip.location,
-                    snippet = arrivedAt?.let { "Arrived at $it" } ?: "Destination",
+                    snippet = arrivedAt?.let { tr("Arrived at {0}", it) } ?: tr("Destination"),
                     zIndex = 2f,
                 ) { DestinationPin(trip.location, arrived) }
             }
             if (glasses != null && !arrived) {
-                GlassesMarker(glasses, trip.personName, freshness(trip.device?.locationUpdatedAt, "Updated"), critical = false)
+                GlassesMarker(glasses, trip.personName, freshness(trip.device?.locationUpdatedAt, tr("Updated")), critical = false)
             }
         }
 
@@ -376,11 +367,11 @@ private fun TripMap(trip: TripDto, bottomPadding: Dp, modifier: Modifier) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.GpsFixed, contentDescription = null, tint = Brand, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Recenter", style = MaterialTheme.typography.labelLarge, color = Navy)
+                        Text(tr("Recenter"), style = MaterialTheme.typography.labelLarge, color = Navy)
                     }
                 }
             }
-            MapIconButton(Icons.Default.MyLocation, "Show my location") {
+            MapIconButton(Icons.Default.MyLocation, tr("Show my location")) {
                 if (hasLocationPermission(context)) {
                     showMe = true
                     currentLocation(context) { me ->
@@ -442,10 +433,10 @@ private fun TripSheet(
                 Column(Modifier.weight(1f)) {
                     Text(
                         when (trip.status) {
-                            "in_progress" -> "$firstName is on the way"
-                            "completed" -> "$firstName has arrived"
-                            "cancelled" -> "Trip cancelled"
-                            else -> "Waiting for $firstName to start"
+                            "in_progress" -> tr("{0} is on the way", firstName)
+                            "completed" -> tr("{0} has arrived", firstName)
+                            "cancelled" -> tr("Trip cancelled")
+                            else -> tr("Waiting for {0} to start", firstName)
                         },
                         style = MaterialTheme.typography.titleMedium, color = InkMuted
                     )
@@ -454,42 +445,42 @@ private fun TripSheet(
                         running && arrival != null -> {
                             val left = arrival - now
                             Text(
-                                if (left > 0) countdown(left) else "Arriving",
+                                if (left > 0) countdown(left) else tr("Arriving"),
                                 style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Ink
                             )
                             Text(
-                                if (left > 0) "Estimated time left · arrives around ${clock(arrival)}"
-                                else "Should be there any moment",
+                                if (left > 0) tr("Should arrive around {0}", clock(arrival))
+                                else tr("Should be there any moment"),
                                 style = MaterialTheme.typography.bodySmall, color = InkMuted
                             )
                         }
                         trip.status == "completed" -> {
                             Text(
-                                trip.durationSeconds?.let { formatDuration(it) } ?: "Arrived",
+                                trip.durationSeconds?.let { formatDuration(it) } ?: tr("Arrived"),
                                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                                 color = Ink
                             )
                             Text(
                                 listOfNotNull(
-                                    trip.durationSeconds?.let { "Travel time" },
-                                    parseServerTime(trip.arrivedAt ?: trip.updatedAt)?.let { "arrived ${clock(it.time)}" }
+                                    trip.durationSeconds?.let { tr("Travel time") },
+                                    parseServerTime(trip.arrivedAt ?: trip.updatedAt)?.let { tr("arrived {0}", clock(it.time)) }
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = InkMuted
                             )
                         }
                         running -> {
-                            Text("Calculating…", style = MaterialTheme.typography.headlineMedium, color = Ink)
-                            Text("Waiting for an arrival estimate from the glasses", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                            Text(tr("Calculating…"), style = MaterialTheme.typography.headlineMedium, color = Ink)
+                            Text(tr("Waiting for an arrival estimate from the glasses"), style = MaterialTheme.typography.bodySmall, color = InkMuted)
                         }
                         trip.status == "scheduled" -> {
                             Text(
-                                trip.typicalMinutes?.let { "~$it min" } ?: "Not started",
+                                trip.typicalMinutes?.let { "~$it min" } ?: tr("Not started"),
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = Ink
                             )
                             Text(
-                                if (trip.typicalMinutes != null) "Usual travel time to ${trip.location}"
-                                else "Tracking starts when the trip begins",
+                                if (trip.typicalMinutes != null) tr("Usual travel time to {0}", trip.location)
+                                else tr("Tracking starts when the trip begins"),
                                 style = MaterialTheme.typography.bodySmall, color = InkMuted
                             )
                         }
@@ -517,17 +508,17 @@ private fun TripSheet(
             // Timing facts.
             val facts = buildList {
                 if (running && started != null) {
-                    add(Icons.Default.Schedule to "On the way ${formatDuration(((now - started) / 1000).toInt().coerceAtLeast(0))}")
+                    add(Icons.Default.Schedule to tr("On the way {0}", formatDuration(((now - started) / 1000).toInt().coerceAtLeast(0))))
                 }
                 val usual = trip.typicalMinutes
                 if (usual != null && trip.status != "scheduled") {
                     val diff = trip.durationSeconds?.let { (it + 30) / 60 - usual }
                     add(
                         Icons.Default.History to when {
-                            diff == null -> "Usually $usual min"
-                            diff < 0 -> "${-diff} min faster than usual"
-                            diff > 0 -> "$diff min slower than usual"
-                            else -> "Right on the usual time"
+                            diff == null -> tr("Usually {0} min", usual)
+                            diff < 0 -> tr("{0} min faster than usual", -diff)
+                            diff > 0 -> tr("{0} min slower than usual", diff)
+                            else -> tr("Right on the usual time")
                         }
                     )
                 }
@@ -548,50 +539,18 @@ private fun TripSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            // Message, plus round icon buttons to cancel and to start / mark arrived
-            // (long-press an icon for its name).
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.ItemGap)) {
-                PrimaryButton(
-                    "Message $firstName", onClick = onMessage, icon = Icons.AutoMirrored.Filled.Message,
-                    modifier = Modifier.weight(1f)
-                )
-                if (trip.status == "scheduled" || running) {
-                    TripActionIcon(Icons.Default.Close, "Cancel trip", Danger, DangerContainer, !updating, onCancel)
+            PrimaryButton(tr("Message {0}", firstName), onClick = onMessage, icon = Icons.AutoMirrored.Filled.Message)
+            if (trip.status == "scheduled" || running) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.ItemGap)) {
+                    SecondaryButton(tr("Cancel trip"), onClick = onCancel, enabled = !updating, contentColor = Danger, modifier = Modifier.weight(1f))
                     if (trip.status == "scheduled") {
-                        TripActionIcon(Icons.Default.PlayArrow, "Start trip", Brand, BrandSoft, !updating, onStart)
+                        SecondaryButton(tr("Start trip"), onClick = onStart, enabled = !updating, contentColor = Brand, modifier = Modifier.weight(1f))
                     } else {
-                        TripActionIcon(Icons.Default.Check, "Mark as arrived", Brand, BrandSoft, !updating, onComplete)
+                        SecondaryButton(tr("Has arrived"), onClick = onComplete, enabled = !updating, contentColor = Brand, modifier = Modifier.weight(1f))
                     }
                 }
             }
-        }
-    }
-}
-
-/** Round icon-only action with its name as a long-press tooltip and for screen readers. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TripActionIcon(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    container: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
-    ) {
-        FilledIconButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = tint),
-            modifier = Modifier.size(Dimens.ButtonHeight)
-        ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -605,9 +564,9 @@ private fun TripStepper(trip: TripDto, onChangeDestination: (() -> Unit)?) {
         else -> -1
     }
     val steps = listOf(
-        "Started" to parseServerTime(trip.startedAt)?.let { clock(it.time) },
-        "On the way" to (if (step >= 1) "${trip.progress}%" else null),
-        "Arrived" to parseServerTime(trip.arrivedAt)?.let { clock(it.time) },
+        tr("Started") to parseServerTime(trip.startedAt)?.let { clock(it.time) },
+        tr("On the way") to (if (step >= 1) "${trip.progress}%" else null),
+        tr("Arrived") to parseServerTime(trip.arrivedAt)?.let { clock(it.time) },
     )
     Row(verticalAlignment = Alignment.Top) {
         steps.forEachIndexed { i, (label, detail) ->
@@ -644,7 +603,7 @@ private fun TripStepper(trip: TripDto, onChangeDestination: (() -> Unit)?) {
         )
         if (onChangeDestination != null) {
             TextButton(onClick = onChangeDestination, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(if (trip.destination == null) "Pin on map" else "Change pin")
+                Text(if (trip.destination == null) tr("Pin on map") else tr("Change pin"))
             }
         }
     }
@@ -655,7 +614,7 @@ private fun TripStepper(trip: TripDto, onChangeDestination: (() -> Unit)?) {
 private fun StartPin(time: String?) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            if (time != null) "Start · $time" else "Start",
+            if (time != null) tr("Start · {0}", time) else tr("Start"),
             style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(CircleShape)

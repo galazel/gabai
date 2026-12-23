@@ -79,6 +79,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
+import com.example.myapplication.ui.tr
 
 /** Furthest ML Kit may zoom in by itself when a code is small or far away. */
 private const val MAX_AUTO_ZOOM = 5f
@@ -96,10 +97,10 @@ private fun normalizeCode(raw: String): String =
 private val CodePattern = Regex("^[A-Z0-9][A-Z0-9-]{3,63}$")
 
 private fun codeError(code: String): String? = when {
-    code.isBlank() -> "Enter the code printed on the glasses"
-    code.length < 4 -> "The code is too short"
-    code.length > 64 -> "The code is too long"
-    !CodePattern.matches(code) -> "Use only letters, numbers and dashes"
+    code.isBlank() -> tr("Enter the code printed on the glasses")
+    code.length < 4 -> tr("The code is too short")
+    code.length > 64 -> tr("The code is too long")
+    !CodePattern.matches(code) -> tr("Use only letters, numbers and dashes")
     else -> null
 }
 
@@ -166,7 +167,7 @@ fun ScanScreen(
             // Some other QR code; say so once instead of trying to pair it.
             if (lastTried != code) {
                 lastTried = code
-                error = "That QR code isn't a GABAI glasses code. Scan the code on the glasses' arm."
+                error = tr("That QR code isn't a GABAI glasses code. Scan the code on the glasses' arm.")
             }
             return@rememberUpdatedState
         }
@@ -213,15 +214,15 @@ fun ScanScreen(
             scanner.process(InputImage.fromFilePath(context, uri))
                 .addOnSuccessListener { codes ->
                     val raw = codes.firstNotNullOfOrNull { it.rawValue }
-                    if (raw == null) error = "No code found in that photo. Try a clearer, closer picture."
+                    if (raw == null) error = tr("No code found in that photo. Try a clearer, closer picture.")
                     else {
                         lastTried = null
                         onDetected(raw)
                     }
                 }
-                .addOnFailureListener { error = "Couldn't read that photo." }
+                .addOnFailureListener { error = tr("Couldn't read that photo.") }
         } catch (e: Exception) {
-            error = "Couldn't open that photo."
+            error = tr("Couldn't open that photo.")
         }
     }
 
@@ -251,7 +252,7 @@ fun ScanScreen(
                             provider.unbindAll()
                             camera = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                         } catch (exc: Exception) {
-                            error = "Couldn't start the camera. You can enter the code instead."
+                            error = tr("Couldn't start the camera. You can enter the code instead.")
                         }
                     }, ContextCompat.getMainExecutor(ctx))
                     view
@@ -294,7 +295,7 @@ fun ScanScreen(
         ) {
             Box(Modifier.fillMaxWidth().height(56.dp)) {
                 IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = Color.White)
                 }
                 if (camera?.cameraInfo?.hasFlashUnit() == true) {
                     IconButton(
@@ -306,7 +307,7 @@ fun ScanScreen(
                     ) {
                         Icon(
                             if (torchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                            contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
+                            contentDescription = if (torchOn) tr("Turn flashlight off") else tr("Turn flashlight on"),
                             tint = Color.White
                         )
                     }
@@ -314,14 +315,14 @@ fun ScanScreen(
             }
 
             Text(
-                "Scan the Eyeglass Code",
+                tr("Scan the Eyeglass Code"),
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Fit the QR code on the glasses inside the frame. It pairs automatically.",
+                tr("Fit the QR code on the glasses inside the frame. It pairs automatically."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
@@ -337,13 +338,13 @@ fun ScanScreen(
                     )
                     if (detectedCode != null) {
                         StatusChip(
-                            text = if (pairing) "Pairing $detectedCode…" else detectedCode!!,
+                            text = if (pairing) tr("Pairing {0}…", detectedCode) else detectedCode!!,
                             loading = pairing,
                             modifier = Modifier.offset(y = FrameSize / 2 + 32.dp)
                         )
                     } else {
                         Text(
-                            "Tap to focus · Pinch to zoom",
+                            tr("Tap to focus · Pinch to zoom"),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.offset(y = FrameSize / 2 + 28.dp)
@@ -375,14 +376,14 @@ fun ScanScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.ItemGap)) {
                 SecondaryButton(
-                    "From photo",
+                    tr("From photo"),
                     onClick = { photoPicker.launch("image/*") },
                     icon = Icons.Default.Image,
                     enabled = !pairing,
                     modifier = Modifier.weight(1f)
                 )
                 PrimaryButton(
-                    "Type code",
+                    tr("Type code"),
                     onClick = { error = null; showManual = true },
                     icon = Icons.Default.Keyboard,
                     enabled = !pairing,
@@ -398,10 +399,10 @@ fun ScanScreen(
         var submitted by remember { mutableStateOf(false) }
         val normalized = normalizeCode(code)
         AppDialog(
-            title = "Enter the glasses code",
-            description = "It's printed under the QR code on the glasses, e.g. GABAI-7F3K2.",
+            title = tr("Enter the glasses code"),
+            description = tr("It's printed under the QR code on the glasses, e.g. GABAI-7F3K2."),
             icon = Icons.Default.QrCodeScanner,
-            confirmText = "Pair",
+            confirmText = tr("Pair"),
             confirmLoading = pairing,
             onDismiss = { if (!pairing) showManual = false },
             onConfirm = {
@@ -413,7 +414,7 @@ fun ScanScreen(
             }
         ) {
             FormField(
-                label = "Device code",
+                label = tr("Device code"),
                 value = code,
                 onValueChange = { code = it; error = null },
                 placeholder = "GABAI-7F3K2",
@@ -529,7 +530,7 @@ private fun ErrorBanner(message: String, onScanAgain: () -> Unit) {
     ) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = Color.White, modifier = Modifier.weight(1f))
         TextButton(onClick = onScanAgain) {
-            Text("Scan again", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            Text(tr("Scan again"), style = MaterialTheme.typography.labelLarge, color = Color.White)
         }
     }
 }
@@ -540,15 +541,15 @@ private fun PermissionPrompt(permanentlyDenied: Boolean, onAllow: () -> Unit, on
         PromptIcon(Icons.Default.CameraAlt)
         Spacer(Modifier.height(12.dp))
         Text(
-            if (permanentlyDenied) "Camera access is off for GABAI. Turn it on in Settings, or add the code from a photo or by typing it."
-            else "Camera access is needed to scan the eyeglass code. You can also add it from a photo or type it.",
+            if (permanentlyDenied) tr("Camera access is off for GABAI. Turn it on in Settings, or add the code from a photo or by typing it.")
+            else tr("Camera access is needed to scan the eyeglass code. You can also add it from a photo or type it."),
             style = MaterialTheme.typography.bodyLarge,
             color = Color.White,
             textAlign = TextAlign.Center
         )
         TextButton(onClick = if (permanentlyDenied) onOpenSettings else onAllow) {
             Text(
-                if (permanentlyDenied) "Open settings" else "Allow camera",
+                if (permanentlyDenied) tr("Open settings") else tr("Allow camera"),
                 style = MaterialTheme.typography.titleSmall,
                 color = BrandSoft
             )

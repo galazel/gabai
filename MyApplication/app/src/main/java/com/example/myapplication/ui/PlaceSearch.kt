@@ -23,6 +23,8 @@ data class PlaceSuggestion(
     val address: String?,
     val point: GeoPoint? = null,
     val placeId: String? = null,
+    /** [name] is only what the user typed; the map may have found somewhere else. */
+    val nameIsTyped: Boolean = false,
 )
 
 /**
@@ -104,14 +106,15 @@ class PlaceSearch(private val context: Context) {
                 .getFromLocationName(q, 8, 4.5, 116.0, 21.5, 127.0).orEmpty()
                 .map { a ->
                     val line = a.getAddressLine(0)
+                    // The geocoder often names the road; keep the place the user typed instead.
+                    val found = a.featureName
+                        ?.takeIf { !it.contains('+') && it.any(Char::isLetter) && sharesWord(it, q) }
                     PlaceSuggestion(
-                        // The geocoder often names the road; keep the place the user typed instead.
-                        name = a.featureName
-                            ?.takeIf { !it.contains('+') && it.any(Char::isLetter) && sharesWord(it, q) }
-                            ?: q.split(' ').filter { it.isNotBlank() }
+                        name = found ?: q.split(' ').filter { it.isNotBlank() }
                                 .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercaseChar() } },
                         address = line,
                         point = GeoPoint(a.latitude, a.longitude),
+                        nameIsTyped = found == null,
                     )
                 }
                 .distinctBy { it.address }

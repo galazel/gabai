@@ -9,6 +9,7 @@ and (if they have GPS) their position with each question, and play the reply. `r
 filled in by the agent and is never shown to the model.
 """
 import logging
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
@@ -16,16 +17,19 @@ from typing import Literal
 from fastapi import HTTPException
 from langchain.tools import ToolRuntime, tool
 
-from app import emergency, inbox, places, walking
+from app import emergency, inbox, places, walking, whereabouts
 from app.database import SessionLocal
 from app.deps import _aware, trip_destination
 from app.models import EmergencyAlert, PersonDevice, PlannedTrip, Reminder
-from app.routers.devices import add_live_photo, create_alert
+from app.phrases import NAMES
+from app.routers.devices import OLD_FIX, add_live_photo, create_alert
 
 log = logging.getLogger(__name__)
 
-OLD_FIX = timedelta(minutes=5)          # say how old the position is after this
 SAME_ALERT = timedelta(minutes=2)       # don't raise the same emergency twice
+MAX_MESSAGES = 3                        # sent to the guardian for one question
+MAX_MESSAGE_LENGTH = 500
+MAX_REMINDERS = 50
 NO_PICTURE = ("No camera picture came with this question, so you cannot see anything. Ask the user to "
               "press the button and ask again. Do not guess.")
 
@@ -37,6 +41,9 @@ class Glasses:
     image_base64: str | None = None
     frames: list[bytes] = field(default_factory=list)            # burst taken while the button was held
     read_message_ids: list[int] = field(default_factory=list)   # handed out to be read in this reply
+    done: set[str] = field(default_factory=set)                 # tools that really did something for this question
+    messages_sent: list[str] = field(default_factory=list)
+    sending: threading.Lock = field(default_factory=threading.Lock)   # tools asked for together run at the same time
 
 
 Runtime = ToolRuntime[Glasses]
@@ -167,7 +174,8 @@ def get_current_location(runtime: Runtime) -> str:
         if name:
             device.last_location = name     # the guardian sees the same name in the app
             db.commit()
-        name = name or device.last_location
+            whereabouts.named(device.id, position)
+        name = name or whereabouts.name_at(device, position)
         return f"{name}{_age(device)}" if name else "The position is known but its place name can't be looked up now."
 
 
@@ -187,19 +195,22 @@ def get_directions(destination: str, runtime: Runtime) -> str:
         start = _position(device)
         if start is None:
             return NO_POSITION
-        # A place the guardian already planned a trip to is more exact than a search.
+        person = device.person
+        going_home = wanted in ("home", "my home", "house", "my house", "bahay", "balay")
         name, end = destination, None
+        if going_home and person.home_latitude is not None:
+            name, end = person.address, (person.home_latitude, person.home_longitude)
+        # A place the guardian already planned a trip to is more exact than a search.
         trips = (db.query(PlannedTrip).filter(PlannedTrip.person_id == device.person_id)
                  .order_by(PlannedTrip.updated_at.desc()).all())
-        for trip in trips:
+        for trip in trips if end is None else ():
             if wanted and (wanted in trip.location.lower() or wanted in trip.title.lower()):
                 name, end = trip.location, trip_destination(db, trip)
                 if end:
                     break
         try:
             if end is None:
-                query = device.person.address if wanted in ("home", "my home", "house", "my house") else destination
-                found = places.find_place(query, near=start)
+                found = places.find_place(person.address if going_home else destination, near=start)
                 if found is None:
                     return f"No place called {destination} was found on the map. Ask the user for the full name or street."
                 name, *end = found
@@ -214,6 +225,42 @@ def get_directions(destination: str, runtime: Runtime) -> str:
 
 # ---------------------------------------------------------------- guardian and safety
 
+CALL_ME = "Please call me"
+
+
+def _just_raised(db, device: PersonDevice, title: str) -> bool:
+    """The same alert is still ringing. Once a guardian has taken it, asking again sends a new one."""
+    return (db.query(EmergencyAlert)
+            .filter(EmergencyAlert.person_id == device.person_id, EmergencyAlert.title == title,
+                    EmergencyAlert.status == "active",
+                    EmergencyAlert.created_at >= inbox.now_utc() - SAME_ALERT).first()) is not None
+
+
+def raise_emergency(glasses: Glasses, reason: str, severity: str = "critical") -> bool:
+    """Alert every guardian, with what the glasses saw. False if the same alert just went out."""
+    reason = reason.strip()
+    title = (reason[:1].upper() + reason[1:])[:100] or "Needs help"
+    with SessionLocal() as db:
+        device = db.get(PersonDevice, glasses.device_id)
+        if _just_raised(db, device, title):
+            glasses.done.add("send_emergency_alert")
+            return False
+        details = dict(description=f"{device.person.full_name} asked the glasses for help: {reason}", severity=severity)
+        try:
+            alert = create_alert(db, device, title, image_base64=glasses.image_base64, **details)
+        except HTTPException:           # unusable picture: the alert matters more
+            alert = create_alert(db, device, title, **details)
+        db.commit()                     # the alert is out; pictures follow
+        glasses.done.add("send_emergency_alert")
+        try:
+            add_live_photo(alert, glasses.frames)
+            db.commit()
+        except OSError:
+            log.exception("Couldn't save the live photo of alert %s", alert.id)
+        emergency.explain_later(alert.id)
+    return True
+
+
 @tool(parse_docstring=True)
 def read_messages(runtime: Runtime) -> str:
     """Get the messages from the guardian (parent or carer) that the user hasn't heard yet.
@@ -226,6 +273,7 @@ def read_messages(runtime: Runtime) -> str:
         taken = inbox.read_waiting(db, _device(db, runtime).person_id)
     if not taken:
         return "There are no new messages."
+    runtime.context.done.add("read_messages")
     runtime.context.read_message_ids.extend(message_id for message_id, *_ in taken)
     lines = [f'{sender} at {inbox.spoken_time(when)}: "{text}"' for _, sender, text, when in taken]
     return ("Read these to the user word for word, saying who each is from, then ask if they want to reply.\n"
@@ -247,6 +295,7 @@ def read_old_messages(runtime: Runtime, count: int = 5) -> str:
         found = inbox.heard_messages(db, _device(db, runtime).person_id, max(1, min(20, count)))
     if not found:
         return "There are no earlier messages."
+    runtime.context.done.add("read_old_messages")
     lines = [f'{sender}, {inbox.spoken_time(when)}: "{text}"' for sender, text, when in found]
     return ("Earlier messages, oldest first. Tell the user only the ones they asked about, word for word, "
             "with who sent each and when.\n" + "\n".join(lines))
@@ -263,11 +312,21 @@ def message_back_the_guardian(message: str, runtime: Runtime) -> str:
         message: the text to send, in the user's own words and written as the user speaking,
             e.g. "I'm at school".
     """
-    if not message.strip():
+    message, sent = message.strip(), runtime.context.messages_sent
+    if not message:
         return "Nothing was sent. Ask the user what to say."
-    with SessionLocal() as db:
-        inbox.send_to_guardian(db, _device(db, runtime).person_id, message)
-    return f'Sent to the guardian: "{message.strip()}"'
+    if len(message) > MAX_MESSAGE_LENGTH:
+        return "Nothing was sent: the message is too long. Ask the user for a shorter one."
+    with runtime.context.sending:
+        if message in sent:
+            return "This message was already sent."
+        if len(sent) >= MAX_MESSAGES:
+            return "This one was not sent: too many messages at once. Tell the user which ones were sent."
+        with SessionLocal() as db:
+            inbox.send_to_guardian(db, _device(db, runtime).person_id, message)
+        sent.append(message)
+    runtime.context.done.add("message_back_the_guardian")
+    return f'Sent to the guardian: "{message}"'
 
 
 @tool(parse_docstring=True)
@@ -276,10 +335,12 @@ def call_guardian(runtime: Runtime) -> str:
 
     Call this only when the user asks to call or talk to their guardian.
     """
-    with SessionLocal() as db:
+    with runtime.context.sending, SessionLocal() as db:
         device = _device(db, runtime)
-        create_alert(db, device, "Please call me", f"{device.person.full_name} asked you to call.", severity="warning")
-        db.commit()
+        if not _just_raised(db, device, CALL_ME):
+            create_alert(db, device, CALL_ME, f"{device.person.full_name} asked you to call.", severity="warning")
+            db.commit()
+    runtime.context.done.add("call_guardian")
     return "The glasses can't make calls, but the guardian was notified to call the user. Say exactly that."
 
 
@@ -295,27 +356,9 @@ def send_emergency_alert(reason: str, runtime: Runtime,
         reason: what happened, in a few words, e.g. "fell and hurt leg".
         severity: "critical" for danger or injury, "warning" for lost or needs help soon.
     """
-    title = (reason.strip()[:1].upper() + reason.strip()[1:])[:100] or "Needs help"
-    with SessionLocal() as db:
-        device = _device(db, runtime)
-        repeat = (db.query(EmergencyAlert)
-                  .filter(EmergencyAlert.person_id == device.person_id, EmergencyAlert.title == title,
-                          EmergencyAlert.created_at >= inbox.now_utc() - SAME_ALERT).first())
-        if repeat:
+    with runtime.context.sending:
+        if "send_emergency_alert" in runtime.context.done or not raise_emergency(runtime.context, reason, severity):
             return "This alert was already sent to the guardian."
-        details = dict(description=f"{device.person.full_name} asked the glasses for help: {reason.strip()}",
-                       severity=severity)
-        try:
-            alert = create_alert(db, device, title, image_base64=runtime.context.image_base64, **details)
-        except HTTPException:           # unusable picture: the alert matters more
-            alert = create_alert(db, device, title, **details)
-        db.commit()                     # the alert is out; pictures follow
-        try:
-            add_live_photo(alert, runtime.context.frames)
-            db.commit()
-        except OSError:
-            log.exception("Couldn't save the live photo of alert %s", alert.id)
-        emergency.explain_later(alert.id)
     return "The alert was sent to the guardian's phone. It does not contact an ambulance or the police."
 
 
@@ -346,9 +389,12 @@ def set_reminder(text: str, when: str, runtime: Runtime, repeat: Literal["once",
         while due <= now:
             due += timedelta(days=1)
     with SessionLocal() as db:
+        if len(inbox.upcoming_reminders(db, _device(db, runtime).person_id)) >= MAX_REMINDERS:
+            return "The reminder was not set: there are too many. Ask the user which one to cancel."
         db.add(Reminder(person_id=_device(db, runtime).person_id, text=text.strip().rstrip(".")[:200],
                         due_at=due.astimezone(inbox.now_utc().tzinfo), repeat=repeat))
         db.commit()
+    runtime.context.done.add("set_reminder")
     return f"Reminder set for {inbox.spoken_time(due)}{', every day' if repeat == 'daily' else ''}: {text}"
 
 
@@ -362,6 +408,7 @@ def list_reminders(runtime: Runtime) -> str:
         found = inbox.upcoming_reminders(db, _device(db, runtime).person_id)
         if not found:
             return "There are no reminders."
+        runtime.context.done.add("list_reminders")
         return "\n".join(f"Number {r.id}: {r.text}, {inbox.spoken_time(r.due_at)}"
                          f"{', every day' if r.repeat == 'daily' else ''}" for r in found)
 
@@ -382,6 +429,7 @@ def cancel_reminder(number: int, runtime: Runtime) -> str:
         text = reminder.text
         reminder.done = True
         db.commit()
+    runtime.context.done.add("cancel_reminder")
     return f"Cancelled: {text}"
 
 
@@ -393,7 +441,10 @@ def get_weather(runtime: Runtime) -> str:
     """
     with SessionLocal() as db:
         device = _device(db, runtime)
-        position, address = _position(device), device.person.address
+        person = device.person
+        position, address = _position(device), person.address
+        if position is None and person.home_latitude is not None:
+            position = (person.home_latitude, person.home_longitude)
     try:
         if position is None:
             home = places.find_place(address)
@@ -406,6 +457,22 @@ def get_weather(runtime: Runtime) -> str:
 
 
 # ---------------------------------------------------------------- the glasses themselves
+
+@tool(parse_docstring=True)
+def set_language(language: Literal["English", "Tagalog", "Bisaya"], runtime: Runtime) -> str:
+    """Change the language the glasses speak.
+
+    Call this when the user asks to speak or hear another language, e.g. "speak Bisaya",
+    "mag-Tagalog ka" or "English please". Filipino means Tagalog, and Cebuano means Bisaya.
+
+    Args:
+        language: the language to speak from now on.
+    """
+    with SessionLocal() as db:
+        _device(db, runtime).person.language = {name: code for code, name in NAMES.items()}[language]
+        db.commit()
+    return f"The glasses now speak {language}. Tell the user so in {language}, and answer in {language} from now on."
+
 
 @tool(parse_docstring=True)
 def check_battery(runtime: Runtime) -> str:
@@ -457,4 +524,5 @@ tools = [
     get_weather,
     check_battery,
     set_volume,
+    set_language,
 ]

@@ -18,6 +18,7 @@ import com.example.myapplication.ui.LoadContent
 import com.example.myapplication.ui.rememberLoader
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
+import com.example.myapplication.ui.tr
 
 /** Search tab: filter the people you monitor by name, relationship or location. */
 @Composable
@@ -29,12 +30,12 @@ fun SearchScreen(onOpenPerson: (Int) -> Unit) {
         val q = query.trim()
         if (q.isEmpty()) people
         else people.filter {
-            it.fullName.contains(q, true) || it.relationship.contains(q, true) ||
+            it.fullName.contains(q, true) || tr(it.relationship).contains(q, true) || it.relationship.contains(q, true) ||
                 it.address.contains(q, true) || it.device?.lastLocation?.contains(q, true) == true
         }
     }
 
-    AppScaffold(title = "Search") { padding ->
+    AppScaffold(title = tr("Search")) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -44,12 +45,12 @@ fun SearchScreen(onOpenPerson: (Int) -> Unit) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search by name, relationship or place") },
+                placeholder = { Text(tr("Search by name, relationship or place")) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = InkSubtle) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = InkSubtle)
+                            Icon(Icons.Default.Close, contentDescription = tr("Clear search"), tint = InkSubtle)
                         }
                     }
                 },
@@ -78,11 +79,11 @@ fun SearchScreen(onOpenPerson: (Int) -> Unit) {
                     IconBadge(Icons.Default.Search, tone = Tone.Neutral, size = 56.dp)
                     Spacer(Modifier.height(Dimens.ItemGap))
                     Text(
-                        if (people.isEmpty()) "No one to search yet" else "No matches for “${query.trim()}”",
+                        if (people.isEmpty()) tr("No one to search yet") else tr("No matches for “{0}”", query.trim()),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        if (people.isEmpty()) "Add a child from the + button first." else "Try a different name or place.",
+                        if (people.isEmpty()) tr("Add a child from the + button first.") else tr("Try a different name or place."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkMuted,
                         textAlign = TextAlign.Center

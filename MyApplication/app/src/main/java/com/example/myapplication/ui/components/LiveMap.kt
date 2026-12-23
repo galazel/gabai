@@ -54,6 +54,7 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.*
+import com.example.myapplication.ui.tr
 
 internal const val STREET_ZOOM = 16f
 
@@ -82,13 +83,13 @@ fun LiveMap(
     updatedAt: String? = null,
     critical: Boolean = false,
     height: Dp = 200.dp,
-    emptyLabel: String = "No location from the glasses yet",
-    timeVerb: String = "Updated",
+    emptyLabel: String = tr("No location from the glasses yet"),
+    timeVerb: String = tr("Updated"),
 ) {
     val shape = MaterialTheme.shapes.small
     when {
         !BuildConfig.HAS_MAPS_KEY ->
-            MediaPlaceholder("Map unavailable: add GOOGLE_MAP to app/.env", modifier.fillMaxWidth().height(height), Icons.Default.Map)
+            MediaPlaceholder(tr("Map unavailable: add GOOGLE_MAP to app/.env"), modifier.fillMaxWidth().height(height), Icons.Default.Map)
         target == null ->
             MediaPlaceholder(emptyLabel, modifier.fillMaxWidth().height(height), Icons.Default.LocationOff)
         else -> {
@@ -116,7 +117,7 @@ fun LiveMap(
                         .tapWithoutDrag { expanded = true }
                         .semantics {
                             role = Role.Button
-                            onClick(label = "Open full map") { expanded = true; true }
+                            onClick(label = tr("Open full map")) { expanded = true; true }
                         }
                 )
                 MapChip(
@@ -124,7 +125,7 @@ fun LiveMap(
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                 )
                 MapIconButton(
-                    Icons.Default.Fullscreen, "Open full map",
+                    Icons.Default.Fullscreen, tr("Open full map"),
                     Modifier.align(Alignment.BottomEnd).padding(8.dp)
                 ) { expanded = true }
             }
@@ -169,6 +170,35 @@ internal fun GlassesMarker(point: LatLng, title: String, subtitle: String?, crit
     )
 }
 
+/** A still map of a home with its pin. Tapping it, or "Move the pin", opens the picker. */
+@Composable
+fun HomeMap(home: GeoPoint, onMovePin: () -> Unit, modifier: Modifier = Modifier) {
+    if (!BuildConfig.HAS_MAPS_KEY) return
+    val point = home.toLatLng()
+    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(point, 17f) }
+    LaunchedEffect(point) { camera.move(CameraUpdateFactory.newLatLngZoom(point, 17f)) }
+    Box(modifier.fillMaxWidth().height(160.dp).clip(MaterialTheme.shapes.small)) {
+        GoogleMap(modifier = Modifier.matchParentSize(), cameraPositionState = camera, uiSettings = PreviewUiSettings) {
+            GlassesMarker(point, tr("Home"), null, critical = true)
+        }
+        // Transparent layer on top, so a drag scrolls the form and not the map.
+        Box(Modifier.matchParentSize().tapWithoutDrag(onMovePin))
+        Surface(
+            onClick = onMovePin,
+            shape = CircleShape,
+            color = Surface,
+            shadowElevation = 3.dp,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+        ) {
+            Text(
+                tr("Move the pin"),
+                style = MaterialTheme.typography.labelLarge, color = Brand,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun FullScreenMap(
     target: GeoPoint,
@@ -199,7 +229,7 @@ private fun FullScreenMap(
     fun fitBoth() {
         currentLocation(context) { me ->
             if (me == null) {
-                message = "Couldn't get your location. Is location turned on?"
+                message = tr("Couldn't get your location. Is location turned on?")
                 return@currentLocation
             }
             following = false
@@ -210,7 +240,7 @@ private fun FullScreenMap(
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         showMe = result.values.any { it }
-        if (showMe) fitBoth() else message = "Allow location access to see yourself on the map."
+        if (showMe) fitBoth() else message = tr("Allow location access to see yourself on the map.")
     }
 
     Dialog(
@@ -238,7 +268,7 @@ private fun FullScreenMap(
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Close map", onClick = onClose)
+                MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Close map"), onClick = onClose)
                 Spacer(Modifier.width(10.dp))
                 Column(
                     Modifier
@@ -275,11 +305,11 @@ private fun FullScreenMap(
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.GpsFixed, contentDescription = null, tint = Brand, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Follow ${title.substringBefore(' ')}", style = MaterialTheme.typography.labelLarge, color = Navy)
+                            Text(tr("Follow {0}", title.substringBefore(' ')), style = MaterialTheme.typography.labelLarge, color = Navy)
                         }
                     }
                 }
-                MapIconButton(Icons.Default.MyLocation, "Show my location") {
+                MapIconButton(Icons.Default.MyLocation, tr("Show my location")) {
                     if (hasLocationPermission(context)) {
                         showMe = true
                         fitBoth()
@@ -292,7 +322,7 @@ private fun FullScreenMap(
                     containerColor = if (critical) Danger else Brand,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Default.Directions, contentDescription = null) },
-                    text = { Text("Directions") }
+                    text = { Text(tr("Directions")) }
                 )
             }
 
@@ -303,7 +333,7 @@ private fun FullScreenMap(
                         .windowInsetsPadding(WindowInsets.systemBars)
                         .padding(16.dp)
                         .padding(end = 150.dp),
-                    action = { TextButton(onClick = { message = null }) { Text("OK") } }
+                    action = { TextButton(onClick = { message = null }) { Text(tr("OK")) } }
                 ) { Text(it) }
             }
         }
@@ -372,19 +402,19 @@ private fun Modifier.tapWithoutDrag(onTap: () -> Unit): Modifier = pointerInput(
 }
 
 internal fun freshness(updatedAt: String?, verb: String): String =
-    if (updatedAt == null) "Last known location" else "$verb ${formatAgo(updatedAt)}"
+    if (updatedAt == null) tr("Last known location") else "$verb ${formatAgo(updatedAt)}"
 
 internal fun hasLocationPermission(context: Context): Boolean =
     listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
-/** One fresh fix of the phone's location (falls back to the last known one). */
+/** One fresh fix of the phone's location (falls back to the last known one). [precise] turns the GPS on for it. */
 @SuppressLint("MissingPermission") // callers check hasLocationPermission first
-internal fun currentLocation(context: Context, onResult: (LatLng?) -> Unit) {
+internal fun currentLocation(context: Context, precise: Boolean = false, onResult: (LatLng?) -> Unit) {
     if (!hasLocationPermission(context)) return onResult(null)
     val client = LocationServices.getFusedLocationProviderClient(context)
-    client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+    client.getCurrentLocation(if (precise) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
         .addOnSuccessListener { fresh ->
             if (fresh != null) onResult(LatLng(fresh.latitude, fresh.longitude))
             else client.lastLocation
