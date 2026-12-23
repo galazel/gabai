@@ -31,6 +31,7 @@ HELP = """Type what the wearer says and press Enter. Also:
   /walk folder       turn walking mode on and send the JPEGs in this folder one by one, as if
                      walking (/walk alone: off). Saying "start walking mode" works too; it
                      then sends the /image picture
+  /at 10.3236 123.9420   the GPS position, sent with everything from now on
   /quit"""
 
 
@@ -43,6 +44,23 @@ class FakeGlasses:
         self.busy = threading.Lock()      # like the real glasses: one thing at a time
         self.walking, self.look_seconds = False, 3
         self.pictures: list[Path] = []    # what the camera "sees" while walking
+        self.position: dict[str, float] = {}     # what the GPS says; empty = no fix
+
+    def status(self) -> httpx.Response:
+        return self.http.post(self.device + "/status", json={"battery_level": 87, **self.position})
+
+    def move(self, where: str) -> None:
+        try:
+            latitude, longitude = (float(n) for n in where.replace(",", " ").split())
+        except ValueError:
+            print("  use: /at LATITUDE LONGITUDE, for example /at 10.3236 123.9420")
+            return
+        before, self.position = self.position, {"latitude": latitude, "longitude": longitude}
+        with self.busy:
+            response = self.status()
+        if response.status_code != 200:
+            self.position = before
+        print(f"  position sent ({response.status_code})")
 
     def note(self, response: httpx.Response) -> None:
         """Every reply says whether walking mode is on."""
@@ -107,7 +125,7 @@ class FakeGlasses:
             files["image"] = ("photo.jpg", Path(image).read_bytes(), "image/jpeg")
         with self.busy:
             started = time.time()
-            response = self.http.post(self.assistant + "/voice", files=files)
+            response = self.http.post(self.assistant + "/voice", files=files, data=self.position)
             print(f"  ({time.time() - started:.1f} s)")
             self.play(response)
 
@@ -116,7 +134,7 @@ class FakeGlasses:
         frames = [("frames", (p.name, p.read_bytes(), "image/jpeg")) for p in pictures]
         with self.busy:
             # The alert goes first and alone: pictures must never delay it.
-            r = self.http.post(self.device + "/alerts", json={"title": "Emergency button pressed"})
+            r = self.http.post(self.device + "/alerts", json={"title": "Emergency button pressed", **self.position})
             print(f"  alert sent ({r.status_code})")
             if r.status_code != 201 or not frames:
                 return
@@ -129,7 +147,7 @@ class FakeGlasses:
             try:
                 with self.busy:
                     if time.time() - last_status > 60:
-                        self.http.post(self.device + "/status", json={"battery_level": 87})
+                        self.status()
                         last_status = time.time()
                     response = self.http.get(self.assistant + "/announcement")
                     if response.status_code == 200:
@@ -156,7 +174,7 @@ def main() -> None:
     glasses = FakeGlasses(args.url, args.code, args.quiet)
 
     try:
-        status = glasses.http.post(glasses.device + "/status", json={"battery_level": 87})
+        status = glasses.status()
     except httpx.HTTPError as exc:
         sys.exit(f"Can't reach the server at {args.url}: {exc}")
     if status.status_code != 200:
@@ -188,6 +206,8 @@ def main() -> None:
                 glasses.sos(line[4:].strip().strip('"') or None, image)
             elif line.split(" ")[0] == "/walk":
                 glasses.walk(line[5:].strip().strip('"') or None)
+            elif line.split(" ")[0] == "/at":
+                glasses.move(line[3:])
             elif line:
                 glasses.ask(line, image)
         except (httpx.HTTPError, OSError) as exc:

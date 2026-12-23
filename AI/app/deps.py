@@ -124,8 +124,13 @@ def person_out(db: Session, person: Person) -> schemas.PersonOut:
         full_name=person.full_name,
         relationship=person.relationship_label,
         address=person.address,
+        home_latitude=person.home_latitude,
+        home_longitude=person.home_longitude,
+        language=person.language,
         device=device_out(person.device),
         unread_alerts=unread or 0,
+        open_alerts=db.query(func.count(EmergencyAlert.id))
+        .filter(EmergencyAlert.person_id == person.id, EmergencyAlert.status == "active").scalar() or 0,
         active_trip=schemas.TripSummary(id=active.id, title=active.title, status=active.status,
                                         progress=active.progress) if active else None,
     )
@@ -278,6 +283,7 @@ def message_out(msg: Message, viewer: User, person: Person) -> schemas.MessageOu
         sender_name=person.full_name if from_device else (msg.sender.name if msg.sender else "Guardian"),
         is_mine=msg.sender_id == viewer.id,
         from_device=from_device,
+        heard_at=_aware(msg.heard_at) if msg.heard_at else None,
         created_at=_aware(msg.created_at),
     )
 

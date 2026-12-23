@@ -33,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import com.example.myapplication.ui.tr
 
 /**
  * A photo with the moments around it. It plays once when it has loaded, and again for as long as
@@ -78,8 +79,8 @@ fun LivePhoto(frames: List<String>, frameMs: Int, still: String, modifier: Modif
             .aspectRatio(4f / 3f)
             .clip(MaterialTheme.shapes.small)
             .semantics {
-                contentDescription = "Live photo from the glasses"
-                onClick(label = "Play") { plays++; true }
+                contentDescription = tr("Live photo from the glasses")
+                onClick(label = tr("Play")) { plays++; true }
             }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
@@ -96,8 +97,8 @@ fun LivePhoto(frames: List<String>, frameMs: Int, still: String, modifier: Modif
             model = still,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            loading = { MediaPlaceholder("Loading photo…") },
-            error = { MediaPlaceholder("Photo unavailable", icon = Icons.Default.ImageNotSupported) },
+            loading = { MediaPlaceholder(tr("Loading photo…")) },
+            error = { MediaPlaceholder(tr("Photo unavailable"), icon = Icons.Default.ImageNotSupported) },
             modifier = Modifier.fillMaxSize()
         )
         shown?.let {
@@ -112,7 +113,7 @@ fun LivePhoto(frames: List<String>, frameMs: Int, still: String, modifier: Modif
         ) {
             Icon(Icons.Default.MotionPhotosOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("LIVE · hold to play", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            Text(tr("LIVE · hold to play"), style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
     }
 }

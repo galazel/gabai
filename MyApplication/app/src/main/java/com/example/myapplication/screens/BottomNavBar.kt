@@ -9,11 +9,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.navigation.Routes
 import com.example.myapplication.ui.theme.*
+import com.example.myapplication.ui.tr
 
 /** The tabs in the bottom bar. Only these routes show the bar. */
 enum class TopLevelDestination(
@@ -38,7 +39,7 @@ enum class TopLevelDestination(
     Home(Routes.HOME, "Home", Icons.Filled.Home, Icons.Outlined.Home),
     Search(Routes.SEARCH, "Search", Icons.Filled.Search, Icons.Outlined.Search),
     Profile(Routes.PROFILE, "Profile", Icons.Filled.Person, Icons.Outlined.Person),
-    Help(Routes.HELP, "Help", Icons.Filled.Schedule, Icons.Outlined.Schedule);
+    Help(Routes.HELP, "Help", Icons.AutoMirrored.Filled.Help, Icons.AutoMirrored.Outlined.HelpOutline);
 
     companion object {
         val routes: Set<String> = entries.map { it.route }.toSet()
@@ -80,10 +81,10 @@ fun BottomNavBar(
                 .shadow(10.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Brand)
-                .clickable(role = Role.Button, onClickLabel = "Add person", onClick = onAdd),
+                .clickable(role = Role.Button, onClickLabel = tr("Add person"), onClick = onAdd),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Add person", tint = Surface, modifier = Modifier.size(36.dp))
+            Icon(Icons.Default.Add, contentDescription = tr("Add person"), tint = Surface, modifier = Modifier.size(36.dp))
         }
     }
 }
@@ -114,6 +115,6 @@ private fun RowScope.NavTab(dest: TopLevelDestination, currentRoute: String?, on
             modifier = Modifier.size(28.dp)
         )
         Spacer(Modifier.height(4.dp))
-        Text(dest.label, style = MaterialTheme.typography.labelMedium, color = tint)
+        Text(tr(dest.label), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

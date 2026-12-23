@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app import ai, inbox, schemas, speech, walking
 from app.database import get_db
 from app.models import PersonDevice
+from app.phrases import t
 from app.routers.devices import MAX_IMAGE_BYTES, NORMAL_VOLUME, _record_fix, paired_device, read_frames
 from app.utils import AIUnavailable
 
@@ -33,8 +34,8 @@ MAX_AUDIO_BYTES = 5 * 1024 * 1024     # over two minutes at 16 kHz
 CHECK_SECONDS, IDLE_CHECK_SECONDS = 5, 15     # how often the glasses should ask /announcement
 DESCRIBE = "Describe what is in front of me."
 NOT_HEARD = "I didn't hear you. Hold the button while you speak, then let go."
-NOT_WORKING = "I can't answer right now. Please try again in a moment."
-NOT_SET_UP = "The assistant is not available right now. Please ask your guardian to check it."
+NOT_WORKING = "I can't answer right now. Please try again in a moment. If you need help, say: alert my guardian. Or press the emergency button."
+NOT_SET_UP = "The assistant is not available right now. If you need help, say: alert my guardian. Or press the emergency button."
 
 _last_said: dict[int, bytes] = {}     # for the repeat button
 _last_said_lock = threading.Lock()
@@ -45,9 +46,7 @@ def _check_in(db: Session, device: PersonDevice, fix: schemas._GpsFix | None = N
     """The glasses are clearly on: note that, and where they are."""
     now = datetime.now(timezone.utc)
     if fix is not None:
-        _record_fix(device, fix, now)
-    if location:
-        device.last_location = location
+        _record_fix(device, fix, now, location=location)
     if battery_level is not None:
         device.battery_level = battery_level
     device.last_seen_at = now
@@ -56,10 +55,12 @@ def _check_in(db: Session, device: PersonDevice, fix: schemas._GpsFix | None = N
 
 
 def _spoken(db: Session, device_id: int, text: str, fast: bool = False, **headers: str) -> Response:
-    """Text as a WAV for the glasses, with the words and the volume in the headers."""
+    """Text as a WAV for the glasses, in their language, with the words and the volume in the headers."""
+    language = ai.language_of(device_id)
+    text = t(text, language)
     try:
-        audio = speech.speak_fast(text) if fast else speech.speak(text)
-    except speech.SpeechError as exc:
+        audio = speech.speak_fast(text, language) if fast else speech.speak(text)
+    except (speech.SpeechError, AIUnavailable) as exc:
         log.error("Nothing could read the reply aloud: %s", exc)
         raise HTTPException(status_code=502, detail="The reply couldn't be turned into speech")
     with _last_said_lock:
@@ -124,13 +125,21 @@ def talk_to_assistant(
     device_id = device.id
     _check_in(db, device, fix, location, battery_level)
 
-    heard = DESCRIBE
+    heard, picture_base64 = DESCRIBE, base64.b64encode(picture).decode() if picture else None
     try:
         if recording is not None:
-            heard = speech.transcribe(recording)
+            try:
+                heard = speech.transcribe(recording)[:2000]
+            except (AIUnavailable, speech.SpeechError):
+                # No words, no AI. This computer can still tell when someone calls for help.
+                heard = speech.hear_help_offline(recording)
+                if heard is None:
+                    raise
+                log.warning("Alert sent without the AI for device %s", device_id)
+                return _spoken(db, device_id, ai.alert_without_ai(device_id, heard, picture_base64, burst), X_Transcript=heard)
             if not heard:
                 return _spoken(db, device_id, NOT_HEARD, X_Error="nothing heard")
-        reply = ai.chat(device_id, heard, base64.b64encode(picture).decode() if picture else None, burst)
+        reply = ai.chat(device_id, heard, picture_base64, burst)
     except AIUnavailable as exc:
         log.error("Assistant unavailable: %s", exc)
         return _spoken(db, device_id, NOT_SET_UP, X_Error=str(exc))
@@ -154,7 +163,7 @@ def next_announcement(device: PersonDevice = Depends(paired_device), db: Session
     device_id, person_id = device.id, device.person_id
     _check_in(db, device)
     parts = [walking.ended_message(db, device), inbox.next_announcement(db, person_id)]
-    text = " ".join(part for part in parts if part)
+    text = " ".join(t(part, device.person.language) for part in parts if part)
     if not text:
         idle = ai.is_idle(device_id) and not walking.is_on(device)
         return Response(status_code=204, headers=_walking(device) | {
@@ -182,9 +191,10 @@ def look_ahead(image: UploadFile = File(description="JPEG from the camera, taken
     picture = _read_upload(image, MAX_IMAGE_BYTES, "picture")
     if picture is None:
         raise HTTPException(status_code=422, detail="The picture is empty")
+    language = device.person.language
     db.rollback()        # give the database connection back while the AI looks
     try:
-        text = walking.look(device_id, ai._image_block(base64.b64encode(picture).decode()))
+        text = walking.look(device_id, ai._image_block(base64.b64encode(picture).decode()), language)
     except AIUnavailable as exc:
         log.error("Walking mode turned off: %s", exc)
         walking.turn_off(db, device)
@@ -252,7 +262,7 @@ def chat_with_assistant(data: schemas.ChatAIRequest, device: PersonDevice = Depe
     except Exception:
         log.exception("Assistant failed for device %s", device_id)
         raise HTTPException(status_code=502, detail="The assistant couldn't answer right now. Please try again.")
-    return schemas.ChatAIResponse(reply=reply)
+    return schemas.ChatAIResponse(reply=t(reply, ai.language_of(device_id)))
 
 
 @router.delete("/{device_code}/chat", status_code=204)

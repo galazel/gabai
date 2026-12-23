@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,11 +46,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.myapplication.R
 import com.example.myapplication.data.CountryCode
 import com.example.myapplication.data.getAllCountryCodes
 import com.example.myapplication.ui.theme.*
+import com.example.myapplication.ui.tr
 
 /** Spacing used by every screen so margins and gaps line up across the app. */
 object Dimens {
@@ -82,7 +84,9 @@ fun AppScaffold(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit
@@ -93,17 +97,22 @@ fun AppScaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (subtitle != null) {
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = InkMuted, maxLines = 1)
+                        }
+                    }
                 },
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"))
                         }
                     }
                 },
@@ -118,6 +127,7 @@ fun AppScaffold(
             )
         },
         floatingActionButton = floatingActionButton,
+        bottomBar = bottomBar,
         snackbarHost = { snackbarHostState?.let { SnackbarHost(it) } },
         content = content
     )
@@ -276,7 +286,7 @@ fun FormField(
                     IconButton(onClick = { visible = !visible }) {
                         Icon(
                             if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (visible) "Hide password" else "Show password",
+                            contentDescription = if (visible) tr("Hide password") else tr("Show password"),
                             tint = InkSubtle
                         )
                     }
@@ -307,7 +317,7 @@ fun PhoneField(
     country: CountryCode,
     onCountryChange: (CountryCode) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "Mobile number",
+    label: String = tr("Mobile number"),
     error: String? = null,
     imeAction: ImeAction = ImeAction.Next
 ) {
@@ -328,7 +338,7 @@ fun PhoneField(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.extraSmall)
-                        .clickable(role = Role.Button, onClickLabel = "Change country") { showPicker = true }
+                        .clickable(role = Role.Button, onClickLabel = tr("Change country")) { showPicker = true }
                         .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     Text(country.flag, style = MaterialTheme.typography.titleMedium)
@@ -369,13 +379,13 @@ private fun CountryPickerDialog(onDismiss: () -> Unit, onSelect: (CountryCode) -
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Select country", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(tr("Select country"), style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search country or code") },
+                    placeholder = { Text(tr("Search country or code")) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
@@ -403,7 +413,7 @@ private fun CountryPickerDialog(onDismiss: () -> Unit, onSelect: (CountryCode) -
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = InkMuted) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close"), color = InkMuted) } },
         shape = MaterialTheme.shapes.large,
         containerColor = Surface
     )
@@ -474,9 +484,9 @@ fun IconBadge(
 
 @Composable
 fun StatusPill(text: String, tone: Tone = Tone.Success, modifier: Modifier = Modifier) {
-    val (fg, bg) = tone.colors()
+    val (fg, bg) = if (tone == Tone.Danger) Color.White to Danger else tone.colors()    // stands out on red cards too
     Text(
-        text = text.uppercase(),
+        text = text,
         style = MaterialTheme.typography.labelSmall,
         color = fg,
         modifier = modifier
@@ -547,28 +557,77 @@ fun StatsCard(stats: List<Stat>, modifier: Modifier = Modifier, title: String? =
     }
 }
 
-/** Circular avatar: shows [image] if given, otherwise the person's initials. */
+/** How full the glasses' battery is. Turns amber at 20%, when it needs charging soon. */
+@Composable
+fun BatteryLabel(level: Int, modifier: Modifier = Modifier) {
+    val low = level <= LOW_BATTERY
+    val color = if (low) Warning else InkMuted
+    Row(
+        modifier.semantics(mergeDescendants = true) { contentDescription = tr("Battery {0} percent", level) + if (low) tr(", low") else "" },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(width = 24.dp, height = 12.dp).border(1.5.dp, color, RoundedCornerShape(3.dp)).padding(3.dp)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(4, 100) / 100f).background(color, RoundedCornerShape(1.dp)))
+        }
+        Box(Modifier.size(width = 2.dp, height = 5.dp).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text("$level%", style = MaterialTheme.typography.labelMedium, color = color)
+    }
+}
+
+const val LOW_BATTERY = 20
+
+/** Actions that stay in reach at the bottom of a screen, however long it is. */
+@Composable
+fun BottomActions(content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Surface, shadowElevation = 12.dp) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = Dimens.ScreenPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+    }
+}
+
+/** Circular avatar with initials. [online] adds a dot: filled when the glasses are on, hollow when not. */
 @Composable
 fun PersonAvatar(
     name: String,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
-    image: Any? = null
+    online: Boolean? = null
 ) {
-    Box(
-        modifier = modifier.size(size).clip(CircleShape).background(BrandSoft),
-        contentAlignment = Alignment.Center
-    ) {
-        if (image != null) {
-            AsyncImage(model = image, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-            Text(
-                initials.ifEmpty { "?" },
-                style = if (size >= 72.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
-                color = Navy
+    Box(modifier.size(size)) {
+        AvatarCircle(name, size)
+        if (online != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(size * 0.3f)
+                    .background(Surface, CircleShape)
+                    .padding(2.dp)
+                    .border(2.dp, if (online) Brand else InkSubtle, CircleShape)
+                    .background(if (online) Brand else Surface, CircleShape)
             )
         }
+    }
+}
+
+@Composable
+private fun AvatarCircle(name: String, size: Dp) {
+    Box(
+        modifier = Modifier.size(size).clip(CircleShape).background(BrandSoft),
+        contentAlignment = Alignment.Center
+    ) {
+        val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+        Text(
+            initials.ifEmpty { "?" },
+            style = if (size >= 72.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+            color = Navy
+        )
     }
 }
 
@@ -612,7 +671,7 @@ fun PagerDots(
     }
 }
 
-/** Curved green header with the logo, shared by Sign in and Sign up. */
+/** Curved header with the logo, shared by Sign in and Sign up. */
 @Composable
 fun AuthHeader(modifier: Modifier = Modifier) {
     val curve = remember {
@@ -634,7 +693,7 @@ fun AuthHeader(modifier: Modifier = Modifier) {
     ) {
         Image(
             painter = painterResource(R.drawable.app_logo),
-            contentDescription = "GABAI logo",
+            contentDescription = tr("GABAI logo"),
             contentScale = ContentScale.Fit,
             modifier = Modifier.statusBarsPadding().size(96.dp)
         )
@@ -676,7 +735,7 @@ fun AppDialog(
     modifier: Modifier = Modifier,
     description: String? = null,
     icon: ImageVector? = null,
-    dismissText: String = "Cancel",
+    dismissText: String = tr("Cancel"),
     destructive: Boolean = false,
     confirmLoading: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
@@ -705,7 +764,7 @@ fun AppDialog(
                     }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDismiss, modifier = Modifier.offset(x = 12.dp, y = (-12).dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = InkMuted)
+                        Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = InkMuted)
                     }
                 }
                 Spacer(Modifier.height(Dimens.ItemGap))

@@ -32,14 +32,18 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.launch
+import com.example.myapplication.ui.tr
 
-/** A point chosen on the map, with the place's name or address when known. */
-data class PickedPlace(val point: GeoPoint, val name: String?)
+/**
+ * A point chosen on the map, with the place's name or address when known. [isPlace] means that the
+ * name was tapped on the map, and isn't just the nearest address.
+ */
+data class PickedPlace(val point: GeoPoint, val name: String?, val isPlace: Boolean = false) : java.io.Serializable
 
 private val CebuCity = LatLng(10.3157, 123.8854)
 
 /**
- * Full-screen map for choosing a destination: search for a place, then tap the exact spot
+ * Full-screen map for choosing a place (a destination, a home): search for a place, then tap the exact spot
  * (or a place label on the map) to drop the pin, and confirm.
  */
 @Composable
@@ -48,7 +52,9 @@ fun LocationPickerDialog(
     initial: GeoPoint?,
     onDismiss: () -> Unit,
     onPicked: (PickedPlace) -> Unit,
+    forHome: Boolean = false,
 ) {
+    val label = if (forHome) tr("Home") else tr("Destination")
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -70,10 +76,10 @@ fun LocationPickerDialog(
             val hit = geocode(context, q)
             searching = false
             if (hit == null) {
-                notice = "Couldn't find \"$q\". Move the map and tap the spot instead."
+                notice = tr("Couldn't find \"{0}\". Move the map and tap the spot instead.", q)
             } else {
                 camera.animate(CameraUpdateFactory.newLatLngZoom(hit.toLatLng(), 17f), 600)
-                notice = "Check the spot, then tap the exact place on the map."
+                notice = tr("Check the spot, then tap the exact place on the map.")
             }
         }
     }
@@ -81,13 +87,17 @@ fun LocationPickerDialog(
     fun pick(latLng: LatLng, name: String?) {
         focus.clearFocus()
         notice = null
-        val place = PickedPlace(GeoPoint(latLng.latitude, latLng.longitude), name)
+        val place = PickedPlace(GeoPoint(latLng.latitude, latLng.longitude), name, isPlace = name != null)
         picked = place
-        if (name == null) {
-            // Show an address for a plain tap on the map.
+        if (name == null || forHome) {
+            // Show an address for a plain tap on the map; a home needs one next to a building's name too.
             scope.launch {
                 val address = reverseGeocode(context, latLng.latitude, latLng.longitude)
-                if (picked == place && address != null) picked = place.copy(name = address)
+                if (picked == place && address != null) {
+                    // The address often starts with the building again: "City Hospital, Hospital, Soriano Ave".
+                    val street = address.split(", ").dropWhile { name != null && name.contains(it, ignoreCase = true) }
+                    picked = place.copy(name = (listOfNotNull(name) + street).joinToString(", "))
+                }
             }
         }
     }
@@ -114,7 +124,7 @@ fun LocationPickerDialog(
                 picked?.let { place ->
                     Marker(
                         state = remember(place.point) { MarkerState(place.point.toLatLng()) },
-                        title = place.name ?: "Destination",
+                        title = place.name ?: label,
                         icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED),
                     )
                 }
@@ -129,19 +139,19 @@ fun LocationPickerDialog(
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Close", onClick = onDismiss)
+                MapIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("Close"), onClick = onDismiss)
                 Spacer(Modifier.width(10.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search a place") },
+                    placeholder = { Text(tr("Search a place")) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     trailingIcon = {
                         if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else IconButton(onClick = { search() }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                        else IconButton(onClick = { search() }) { Icon(Icons.Default.Search, contentDescription = tr("Search")) }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Surface, unfocusedContainerColor = Surface,
@@ -168,12 +178,12 @@ fun LocationPickerDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.TouchApp, contentDescription = null, tint = Brand)
                             Spacer(Modifier.width(8.dp))
-                            Text("Tap the exact destination on the map", style = MaterialTheme.typography.titleSmall, color = Ink)
+                            Text(tr("Tap the exact spot on the map"), style = MaterialTheme.typography.titleSmall, color = Ink)
                         }
                     } else {
-                        Text("Destination", style = MaterialTheme.typography.labelMedium, color = InkMuted)
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = InkMuted)
                         Text(
-                            place.name ?: "Pinned location",
+                            place.name ?: tr("Pinned location"),
                             style = MaterialTheme.typography.titleMedium, color = Ink,
                             maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
@@ -188,7 +198,7 @@ fun LocationPickerDialog(
                     }
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton(
-                        "Use this location",
+                        tr("Use this location"),
                         onClick = { picked?.let(onPicked) },
                         enabled = picked != null
                     )

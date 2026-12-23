@@ -19,6 +19,7 @@ import com.example.myapplication.api_service.RetrofitClient
 import com.example.myapplication.ui.rememberLoader
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
+import com.example.myapplication.ui.tr
 
 @Composable
 fun SmartGlassesConnectedScreen(
@@ -48,11 +49,11 @@ fun SmartGlassesConnectedScreen(
             }
 
             Spacer(Modifier.height(Dimens.SectionGap))
-            Text("Smart Glasses Connected!", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text(tr("Smart Glasses Connected!"), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
-                if (person != null) "${person.fullName}'s smart glasses are now paired with GABAI."
-                else "Your smart glasses have been successfully paired with GABAI.",
+                if (person != null) tr("{0}'s smart glasses are now paired with GABAI.", person.fullName)
+                else tr("Your smart glasses have been successfully paired with GABAI."),
                 style = MaterialTheme.typography.bodyLarge,
                 color = InkMuted,
                 textAlign = TextAlign.Center
@@ -65,21 +66,21 @@ fun SmartGlassesConnectedScreen(
                     IconBadge(Icons.Default.Visibility)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(person?.device?.deviceCode ?: "Smart glasses", style = MaterialTheme.typography.titleMedium)
+                        Text(person?.device?.deviceCode ?: tr("Smart glasses"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (person?.device?.isOnline == true) "Online now" else "Waiting for the glasses to check in",
+                            if (person?.device?.isOnline == true) tr("Online now") else tr("Waiting for the glasses to check in"),
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
                     }
-                    StatusPill("Paired", Tone.Success)
+                    StatusPill(tr("Paired"), Tone.Success)
                 }
             }
         }
 
-        PrimaryButton("Continue to Person Profile", onClick = onContinueToProfile)
+        PrimaryButton(tr("Continue to Person Profile"), onClick = onContinueToProfile)
         Spacer(Modifier.height(Dimens.ItemGap))
-        SecondaryButton("Go to Dashboard", onClick = onGoToDashboard)
+        SecondaryButton(tr("Go to Dashboard"), onClick = onGoToDashboard)
         Spacer(Modifier.height(Dimens.SectionGap))
     }
 }

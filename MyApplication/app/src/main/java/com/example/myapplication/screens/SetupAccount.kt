@@ -26,6 +26,7 @@ import com.example.myapplication.ui.Validators
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.launch
+import com.example.myapplication.ui.tr
 
 @Composable
 fun SetupAccount(
@@ -46,10 +47,10 @@ fun SetupAccount(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
-    fun nameError() = Validators.name(name, "Full name")
+    fun nameError() = Validators.name(name, tr("Full name"))
     fun normalizedEmail() = email.trim().lowercase()
     fun emailError() = Validators.email(email)
-        ?: "An account with this email already exists".takeIf { normalizedEmail() == takenEmail }
+        ?: tr("An account with this email already exists").takeIf { normalizedEmail() == takenEmail }
     fun passwordError() = Validators.newPassword(password)
     fun confirmError() = Validators.confirmPassword(password, confirmPassword)
 
@@ -92,17 +93,17 @@ fun SetupAccount(
 
             Column(Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                 Spacer(Modifier.height(8.dp))
-                Text("Create your account", style = MaterialTheme.typography.headlineMedium)
+                Text(tr("Create your account"), style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "It takes a minute. You'll add a loved one next.",
+                    tr("It takes a minute. You'll add a loved one next."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted
                 )
                 Spacer(Modifier.height(Dimens.SectionGap))
 
                 FormField(
-                    label = "Full name",
+                    label = tr("Full name"),
                     value = name,
                     onValueChange = { name = it; error = null },
                     placeholder = "Juan Dela Cruz",
@@ -111,7 +112,7 @@ fun SetupAccount(
                 )
                 Spacer(Modifier.height(Dimens.FieldGap))
                 FormField(
-                    label = "Email",
+                    label = tr("Email"),
                     value = email,
                     onValueChange = { email = it; error = null },
                     placeholder = "you@email.com",
@@ -120,20 +121,20 @@ fun SetupAccount(
                 )
                 Spacer(Modifier.height(Dimens.FieldGap))
                 FormField(
-                    label = "Password",
+                    label = tr("Password"),
                     value = password,
                     onValueChange = { password = it; error = null },
-                    placeholder = "At least ${Validators.MIN_PASSWORD_LENGTH} characters",
+                    placeholder = tr("At least {0} characters", Validators.MIN_PASSWORD_LENGTH),
                     error = passwordError().takeIf { submitted },
-                    supportingText = "Use ${Validators.MIN_PASSWORD_LENGTH}+ characters with a letter and a number",
+                    supportingText = tr("Use {0}+ characters with a letter and a number", Validators.MIN_PASSWORD_LENGTH),
                     isPassword = true
                 )
                 Spacer(Modifier.height(Dimens.FieldGap))
                 FormField(
-                    label = "Confirm password",
+                    label = tr("Confirm password"),
                     value = confirmPassword,
                     onValueChange = { confirmPassword = it; error = null },
-                    placeholder = "Re-enter your password",
+                    placeholder = tr("Re-enter your password"),
                     // Show a mismatch as soon as they've typed something, not only after submit.
                     error = confirmError().takeIf { submitted || confirmPassword.isNotEmpty() },
                     isPassword = true,
@@ -145,16 +146,16 @@ fun SetupAccount(
                 error?.let {
                     FormErrorBanner(
                         it,
-                        actionLabel = "Sign in instead".takeIf { takenEmail != null && normalizedEmail() == takenEmail },
+                        actionLabel = tr("Sign in instead").takeIf { takenEmail != null && normalizedEmail() == takenEmail },
                         onAction = onNavigateToSignIn
                     )
                 }
-                PrimaryButton("Create account", onClick = ::submit, loading = loading)
+                PrimaryButton(tr("Create account"), onClick = ::submit, loading = loading)
 
                 OrDivider()
 
                 SecondaryButton(
-                    text = "Continue with Google",
+                    text = tr("Continue with Google"),
                     iconPainter = painterResource(R.drawable.google_g),
                     enabled = !loading,
                     onClick = {
@@ -175,10 +176,10 @@ fun SetupAccount(
                     }
                 )
 
-                AuthSwitchRow(prompt = "Already have an account?", action = "Sign in", onClick = onNavigateToSignIn)
+                AuthSwitchRow(prompt = tr("Already have an account?"), action = tr("Sign in"), onClick = onNavigateToSignIn)
             }
         }
 
-        if (loading) LoadingOverlay("Creating your account…")
+        if (loading) LoadingOverlay(tr("Creating your account…"))
     }
 }

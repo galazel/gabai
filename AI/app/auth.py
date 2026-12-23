@@ -23,8 +23,11 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
+TOKEN_LIFE = timedelta(days=7)
+RENEW_AFTER = timedelta(days=1)
+
 def create_access_token(email: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(days=7)
+    expire = datetime.now(timezone.utc) + TOKEN_LIFE
     return jwt.encode({"sub": email, "exp": expire}, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 def get_current_user_email(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str:
@@ -33,6 +36,18 @@ def get_current_user_email(credentials: HTTPAuthorizationCredentials = Depends(s
         return payload["sub"]
     except jwt.PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+def renewed_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str | None:
+    """
+    A fresh token when this one is over a day old, else None. A phone that keeps watching for
+    emergencies must not be signed out in the middle of the night.
+    """
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        return None          # get_current_user refuses the request
+    left = datetime.fromtimestamp(payload["exp"], timezone.utc) - datetime.now(timezone.utc)
+    return create_access_token(payload["sub"]) if left < TOKEN_LIFE - RENEW_AFTER else None
 
 def verify_google_token(token: str) -> dict:
     try:

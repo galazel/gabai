@@ -9,14 +9,16 @@ data class UserProfile(
     val email: String,
     val name: String,
     val phone: String?,
-    val provider: String
+    val provider: String,
+    val language: String? = null
 )
 
 data class ProfileUpdate(
     val name: String? = null,
     val email: String? = null,
     val phone: String? = null,
-    @SerializedName("new_password") val newPassword: String? = null
+    @SerializedName("new_password") val newPassword: String? = null,
+    val language: String? = null
 )
 
 data class ProfileUpdateResponse(
@@ -25,6 +27,7 @@ data class ProfileUpdateResponse(
     val name: String,
     val phone: String?,
     val provider: String,
+    val language: String? = null,
     @SerializedName("access_token") val accessToken: String
 )
 
@@ -45,7 +48,7 @@ data class DeviceDto(
 }
 
 /** A latitude/longitude pair from the API, kept free of Maps SDK types. */
-data class GeoPoint(val latitude: Double, val longitude: Double) {
+data class GeoPoint(val latitude: Double, val longitude: Double) : java.io.Serializable {
     companion object {
         fun of(latitude: Double?, longitude: Double?): GeoPoint? =
             if (latitude != null && longitude != null) GeoPoint(latitude, longitude) else null
@@ -59,15 +62,28 @@ data class PersonDto(
     @SerializedName("full_name") val fullName: String,
     val relationship: String,
     val address: String,
+    @SerializedName("home_latitude") val homeLatitude: Double? = null,
+    @SerializedName("home_longitude") val homeLongitude: Double? = null,
+    val language: String? = null,
     val device: DeviceDto?,
     @SerializedName("unread_alerts") val unreadAlerts: Int,
+    /** Alerts nobody has said they are handling yet, whether or not they were opened. */
+    @SerializedName("open_alerts") val openAlerts: Int = 0,
     @SerializedName("active_trip") val activeTrip: TripSummaryDto?
-)
+) {
+    val firstName get() = fullName.substringBefore(' ')
+
+    /** Where the address is on the map; null for people added before addresses were picked on a map. */
+    val home: GeoPoint? get() = GeoPoint.of(homeLatitude, homeLongitude)
+}
 
 data class PersonRequest(
     @SerializedName("full_name") val fullName: String,
     val relationship: String,
-    val address: String
+    val address: String,
+    @SerializedName("home_latitude") val homeLatitude: Double?,
+    @SerializedName("home_longitude") val homeLongitude: Double?,
+    val language: String
 )
 
 data class PairDeviceRequest(@SerializedName("device_code") val deviceCode: String)
@@ -147,6 +163,8 @@ data class AlertDto(
 ) {
     val hasPictures get() = imageUrl != null || !liveFrames.isNullOrEmpty()
     val isCritical get() = severity == "critical"
+    val isOpen get() = status == "active"
+    val firstName get() = personName.substringBefore(' ')
     val position: GeoPoint? get() = GeoPoint.of(latitude, longitude)
 }
 
@@ -166,6 +184,8 @@ data class MessageDto(
     @SerializedName("sender_name") val senderName: String,
     @SerializedName("is_mine") val isMine: Boolean,
     @SerializedName("from_device") val fromDevice: Boolean,
+    /** When the glasses read this message aloud; null while it waits. */
+    @SerializedName("heard_at") val heardAt: String? = null,
     @SerializedName("created_at") val createdAt: String
 )
 
@@ -175,6 +195,8 @@ data class MessageRequest(val content: String)
 data class NotificationsDto(
     @SerializedName("last_alert_id") val lastAlertId: Int,
     @SerializedName("last_message_id") val lastMessageId: Int,
+    /** Alerts nobody is handling yet; null from an older server. */
+    @SerializedName("open_alert_ids") val openAlertIds: List<Int>? = null,
     val alerts: List<AlertDto>,
     val messages: List<NewMessageDto>
 )

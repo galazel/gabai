@@ -19,6 +19,7 @@ from pathlib import Path
 
 import httpx
 
+from app import guardrails
 from app.utils import OPENROUTER_URL, AIUnavailable, get_api_key
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ TTS_RATE = 24000
 RAW_PCM_RATE = 16000       # audio sent without a WAV header is taken as 16 kHz 16-bit mono
 MIN_SPEECH_SECONDS = 0.3
 SILENCE_PEAK = 100         # out of 32767
+QUICK_SECONDS = 4.0        # how long a warning may wait for the online voice
 
 
 class SpeechError(RuntimeError):
@@ -90,9 +92,9 @@ def clean_recording(data: bytes) -> bytes | None:
 
 # ---------------------------------------------------------------- online speech
 
-def _post(path: str, body: dict) -> httpx.Response:
+def _post(path: str, body: dict, timeout: float = 30) -> httpx.Response:
     try:
-        response = httpx.post(f"{OPENROUTER_URL}/audio/{path}", json=body, timeout=30,
+        response = httpx.post(f"{OPENROUTER_URL}/audio/{path}", json=body, timeout=timeout,
                               headers={"Authorization": f"Bearer {get_api_key()}"})
     except httpx.HTTPError as exc:
         raise SpeechError(f"Speech service can't be reached: {type(exc).__name__}") from exc
@@ -116,13 +118,13 @@ def transcribe(audio: bytes) -> str:
     return (response.json().get("text") or "").strip()
 
 
-def _online_voice(text: str) -> bytes:
+def _online_voice(text: str, timeout: float = 30) -> bytes:
     response = _post("speech", {
         "model": os.getenv("TTS_MODEL") or TTS_MODEL,
         "voice": os.getenv("TTS_VOICE") or TTS_VOICE,
         "input": text,
         "response_format": "pcm",
-    })
+    }, timeout)
     kind = response.headers.get("content-type", "")
     if not response.content or "json" in kind:
         raise SpeechError("Speech service sent no audio")
@@ -173,13 +175,86 @@ def speak(text: str) -> bytes:
         return _laptop_voice(text)
 
 
-@lru_cache(maxsize=64)
-def speak_fast(text: str) -> bytes:
+_quick_laptop_voice = lru_cache(maxsize=64)(lambda text: _laptop_voice(text, rate=2))
+_quick_online_voice = lru_cache(maxsize=64)(lambda text: _online_voice(text, timeout=QUICK_SECONDS))
+
+
+def speak_fast(text: str, language: str = "en") -> bytes:
     """
     For warnings: the laptop's own voice, a little faster than normal. It takes about half a second,
-    needs no internet and costs no tokens. The online voice is only used if there is none.
+    needs no internet and costs no tokens. But it only knows English, so a Tagalog or Bisaya warning
+    uses the online voice, unless that takes too long. What was said before is kept, so it is instant.
     """
+    first, second = _quick_laptop_voice, _quick_online_voice
+    if language != "en":
+        first, second = second, first
     try:
-        return _laptop_voice(text, rate=2)
-    except SpeechError:
-        return speak(text)
+        return first(text)
+    except (SpeechError, AIUnavailable):
+        return second(text)
+
+
+# ---------------------------------------------------------------- hearing a call for help without the internet
+
+# Written the way an English voice says them, because Windows only has an English recognizer here.
+HELP_PHRASES = [
+    "help", "help me", "help me please", "please help me", "I need help", "somebody help me", "emergency",
+    "this is an emergency", "alert", "send an alert", "send alert", "call for help", "S O S",
+    "alert my guardian", "alert my mother", "alert my father", "alert mama", "alert papa", "alert mom", "alert dad",
+    "alert my family", "alert my parents", "I fell", "I fell down", "I am hurt", "I'm hurt", "I am in danger", "I am bleeding",
+    "I am lost", "help me I am lost", "I need help I am lost", "I cannot breathe", "there is a fire", "help me there is a fire", "help there is a fire", "someone is following me", "call an ambulance", "call the police",
+    "tabang", "tabang tabang", "saklolo", "tulong", "tulungan mo ako",
+]
+_WINDOWS_LISTENER = """
+Add-Type -AssemblyName System.Speech
+$ear = New-Object System.Speech.Recognition.SpeechRecognitionEngine([Globalization.CultureInfo]'en-US')
+$phrases = New-Object System.Speech.Recognition.Choices(,($env:GABAI_PHRASES -split '\\|'))
+$builder = New-Object System.Speech.Recognition.GrammarBuilder($phrases)
+$builder.Culture = $ear.RecognizerInfo.Culture
+$help = New-Object System.Speech.Recognition.Grammar($builder)
+$help.Name = 'help'
+$ear.LoadGrammar($help)
+$ear.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+$ear.SetInputToWaveFile($env:GABAI_WAV)
+for ($i = 0; $i -lt 8; $i++) {
+    try { $r = $ear.Recognize() } catch { break }
+    if ($null -eq $r) { continue }     # words it couldn't make out; a call for help may follow
+    '{0}|{1}|{2}' -f $r.Grammar.Name, $r.Confidence.ToString([Globalization.CultureInfo]::InvariantCulture), $r.Text
+}
+$ear.Dispose()
+"""
+HELP_CONFIDENCE = 0.5          # low on purpose: a false alarm is better than a missed one
+SENTENCE_CONFIDENCE = 0.6
+
+
+def hear_help_offline(audio: bytes) -> str | None:
+    """
+    The words of a call for help in a recording, understood by this computer alone, or None.
+
+    Only for when the online service can't be used. It knows a few phrases, not whole sentences.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        recording = clean_recording(audio)
+        if recording is None:
+            return None
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "said.wav"
+            path.write_bytes(recording)
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_LISTENER],
+                env={**os.environ, "GABAI_WAV": str(path), "GABAI_PHRASES": "|".join(HELP_PHRASES)},
+                check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (SpeechError, subprocess.SubprocessError, OSError) as exc:
+        log.warning("Couldn't listen for a call for help offline: %s", exc)
+        return None
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        grammar, _, rest = line.partition("|")
+        confidence, _, words = rest.partition("|")
+        if grammar == "help" and float(confidence) >= HELP_CONFIDENCE:
+            return words
+        if grammar != "help" and float(confidence) >= SENTENCE_CONFIDENCE and (
+                guardrails.asks_for_alert(words) or guardrails.is_call_for_help(words)):
+            return words
+    return None

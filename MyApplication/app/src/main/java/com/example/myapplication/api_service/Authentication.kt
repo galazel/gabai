@@ -35,6 +35,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.*
 import java.util.concurrent.TimeUnit
+import com.example.myapplication.ui.tr
 
 // ------------------------------------------------------------------ auth shapes
 
@@ -156,9 +157,14 @@ object RetrofitClient {
             if (token != null) header("Authorization", "Bearer $token")
         }.build()
         val response = chain.proceed(request)
-        if (response.code == 401 && token != null) {
-            SessionManager.clearSession(appContext)
-            AuthEvents.expire()
+        // Another account may have signed in while this request was on its way.
+        if (token != null && token == SessionManager.getToken(appContext)) {
+            if (response.code == 401) {
+                SessionManager.clearSession(appContext)
+                AuthEvents.expire()
+            } else {
+                response.header("X-New-Token")?.let { SessionManager.renewToken(appContext, it) }
+            }
         }
         response
     }
@@ -201,6 +207,11 @@ object SessionManager {
             .putString(KEY_USER_EMAIL, email)
             .putString(KEY_USER_NAME, name)
             .apply()
+    }
+
+    /** The server sends a new token now and then, so a phone that watches for alerts stays signed in. */
+    fun renewToken(context: Context, token: String) {
+        getPrefs(context).edit().putString(KEY_ACCESS_TOKEN, token).apply()
     }
 
     fun clearSession(context: Context) {
@@ -257,9 +268,9 @@ suspend fun loginWithGoogle(context: Context): AuthResponse? {
     } catch (e: GetCredentialCancellationException) {
         null
     } catch (e: NoCredentialException) {
-        throw GoogleSignInException("No Google account found on this phone. Add one in Settings, then try again.", e)
+        throw GoogleSignInException(tr("No Google account found on this phone. Add one in Settings, then try again."), e)
     } catch (e: GetCredentialException) {
         Log.e("AUTH_ERROR", "Google sign-in failed: ${e.type}", e)
-        throw GoogleSignInException("Google sign-in isn't available right now. Please try again.", e)
+        throw GoogleSignInException(tr("Google sign-in isn't available right now. Please try again."), e)
     }
 }

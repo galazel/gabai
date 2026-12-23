@@ -19,8 +19,8 @@ val Typography = Typography(
     titleSmall = Base.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = Base.copy(fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = Base.copy(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = Base.copy(fontSize = 12.sp, lineHeight = 16.sp),
+    bodySmall = Base.copy(fontSize = 13.sp, lineHeight = 18.sp),
     labelLarge = Base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
     labelMedium = Base.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    labelSmall = Base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
+    labelSmall = Base.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
 )

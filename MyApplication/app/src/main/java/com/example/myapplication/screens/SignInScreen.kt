@@ -27,6 +27,7 @@ import com.example.myapplication.ui.Validators
 import com.example.myapplication.ui.components.*
 import com.example.myapplication.ui.theme.*
 import kotlinx.coroutines.launch
+import com.example.myapplication.ui.tr
 
 @Composable
 fun SignInScreen(
@@ -77,13 +78,13 @@ fun SignInScreen(
 
             Column(Modifier.padding(horizontal = Dimens.ScreenPadding)) {
                 Spacer(Modifier.height(8.dp))
-                Text("Welcome back", style = MaterialTheme.typography.headlineMedium)
+                Text(tr("Welcome back"), style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
-                Text("Sign in to keep an eye on your loved ones.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                Text(tr("Sign in to keep an eye on your loved ones."), style = MaterialTheme.typography.bodyMedium, color = InkMuted)
                 Spacer(Modifier.height(Dimens.SectionGap))
 
                 FormField(
-                    label = "Email",
+                    label = tr("Email"),
                     value = email,
                     onValueChange = { email = it; error = null },
                     placeholder = "you@email.com",
@@ -92,10 +93,10 @@ fun SignInScreen(
                 )
                 Spacer(Modifier.height(Dimens.FieldGap))
                 FormField(
-                    label = "Password",
+                    label = tr("Password"),
                     value = password,
                     onValueChange = { password = it; error = null },
-                    placeholder = "Your password",
+                    placeholder = tr("Your password"),
                     error = passwordError,
                     isPassword = true,
                     imeAction = ImeAction.Done,
@@ -103,21 +104,21 @@ fun SignInScreen(
                 )
 
                 TextButton(
-                    onClick = { Toast.makeText(context, "Password reset isn't available yet", Toast.LENGTH_SHORT).show() },
+                    onClick = { Toast.makeText(context, tr("Password reset isn't available yet"), Toast.LENGTH_SHORT).show() },
                     modifier = Modifier.align(Alignment.End)
                 ) {
-                    Text("Forgot password?", style = MaterialTheme.typography.labelMedium, color = Brand)
+                    Text(tr("Forgot password?"), style = MaterialTheme.typography.labelMedium, color = Brand)
                 }
 
                 error?.let { FormErrorBanner(it) }
 
                 Spacer(Modifier.height(Dimens.ItemGap))
-                PrimaryButton("Sign in", onClick = ::submit, loading = loading)
+                PrimaryButton(tr("Sign in"), onClick = ::submit, loading = loading)
 
                 OrDivider()
 
                 SecondaryButton(
-                    text = "Continue with Google",
+                    text = tr("Continue with Google"),
                     iconPainter = painterResource(R.drawable.google_g),
                     enabled = !loading,
                     onClick = {
@@ -138,11 +139,11 @@ fun SignInScreen(
                     }
                 )
 
-                AuthSwitchRow(prompt = "Don't have an account?", action = "Sign up", onClick = onNavigateToSignUp)
+                AuthSwitchRow(prompt = tr("Don't have an account?"), action = tr("Sign up"), onClick = onNavigateToSignUp)
             }
         }
 
-        if (loading) LoadingOverlay("Signing you in…")
+        if (loading) LoadingOverlay(tr("Signing you in…"))
     }
 }
 
@@ -155,7 +156,7 @@ internal fun OrDivider() {
         modifier = Modifier.padding(vertical = Dimens.FieldGap)
     ) {
         HorizontalDivider(Modifier.weight(1f), color = Line)
-        Text("or", style = MaterialTheme.typography.bodySmall, color = InkSubtle, modifier = Modifier.padding(horizontal = 12.dp))
+        Text(tr("or"), style = MaterialTheme.typography.bodySmall, color = InkSubtle, modifier = Modifier.padding(horizontal = 12.dp))
         HorizontalDivider(Modifier.weight(1f), color = Line)
     }
 }
