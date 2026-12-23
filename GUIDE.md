@@ -1,6 +1,7 @@
 # GABAI: overall guide
 
-Start here. This explains the whole system and who does what. The parts list, wiring and exact server requests are in
+Start here. This explains the whole system and who does what. To build the glasses, follow
+[BUILD_GLASSES.md](BUILD_GLASSES.md) step by step. The parts list, wiring and exact server requests are in
 [HARDWARE.md](HARDWARE.md).
 
 ## What it is
@@ -153,7 +154,9 @@ English, Tagalog or Bisaya, chosen separately for the glasses and for the app:
 
 ## Part 1: Hardware (glasses)
 
-The firmware is in the `glasses` folder. It builds for the XIAO ESP32-S3, and it was tested on a laptop against the server and
+**Follow [BUILD_GLASSES.md](BUILD_GLASSES.md).** It has every step in order, with a check after each. In short:
+
+The firmware is in the `glasses` folder. An earlier version built for the XIAO ESP32-S3, and it was tested on a laptop against the server and
 the app. It has **not run on a real board yet**, so test one part at a time.
 
 1. Follow [Set it up on your own laptop](HARDWARE.md#set-it-up-on-your-own-laptop). You can then build and test without
@@ -193,7 +196,7 @@ Never commit the `.env` files. They hold passwords and keys.
 ## Part 3: Put it together
 
 1. In `config.h`, change the Wi-Fi details, the server address to the team laptop's, and the glasses code. Upload again.
-2. In the app, open the person's profile, tap **Change**, and enter the glasses code.
+2. In the app, open the person's profile, tap **Pair smart glasses** (or **Change**), and enter the glasses code.
 3. Check each of these:
    - [ ] The person shows as Online
    - [ ] "What is this?" gets a spoken answer

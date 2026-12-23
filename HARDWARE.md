@@ -1,5 +1,7 @@
 # GABAI glasses: hardware guide
 
+**Building the glasses?** Follow [BUILD_GLASSES.md](BUILD_GLASSES.md), step by step. This file has the details behind it.
+
 ## What the system does
 
 GABAI helps a blind person in everyday life and keeps their guardian informed. The wearer holds a button and
@@ -23,14 +25,14 @@ glasses (ESP32) --Wi-Fi--> laptop (AI folder, port 8000) --internet--> AI
 |---|---|---|---|
 | 1 | Seeed XIAO ESP32-S3 **Sense**, with its Wi-Fi antenna | Main board; camera, microphone and PSRAM are included | Yes |
 | 1 | MAX98357A I2S amplifier | Drives the speaker | Yes |
-| 1 | Small speaker, 4-8 ohm, 1-3 W | Spoken replies | Yes |
+| 1 | Small speaker, 8 ohm, 1-3 W (4 ohm can take too much power from 3V3) | Spoken replies | Yes |
 | 2 | Push buttons (momentary) | Talk, and Repeat/Emergency | Yes |
 | 1 | 3.7 V LiPo battery with a protection circuit; 500 mAh or more, as big as the frame can carry | Power; the XIAO charges it over USB-C | Yes |
-| 1 | Small slide switch, on the battery's + wire | Turning the glasses off | Yes |
+| 1 | Small slide switch, on the battery's + wire | Turning the glasses off. It must be on to charge | Yes |
 | 2 | 220k resistors | Measuring the battery | For the battery level |
 | 1 | GPS module with serial (UART) output, 3.3 V, e.g. NEO-6M | Location, live map, trips, directions | For anything with location |
 | 1 | Printed QR label with the glasses code, e.g. `GABAI-7F3K2` | Pairing with the app | Yes; the code can also be typed |
-| 1 | LED with its resistor | Shows on/charging | Yes |
+| 1 | LED with its resistor | Blinks while looking for the Wi-Fi, stays on when connected. The board has its own charging light | Yes |
 | 1 set | Hook-up wires and connectors, heat-shrink | Connecting it | Yes |
 | 1 | 3D-printed eyeglasses frame | Holds everything | Yes |
 
@@ -102,10 +104,10 @@ Do this once, to build and test the glasses without the team's laptop. You need 
    OPEN_ROUTER_KEY=your-own-openrouter-key
    ```
 
-   You can leave out `OPEN_ROUTER_KEY` at first; only the microphone and camera steps need it. Don't commit `.env` or `gabai.db`.
+   You can leave out `OPEN_ROUTER_KEY` at first; the microphone, camera, talk button and walking mode steps need it. After adding it, start the server again. Don't commit `.env` or `gabai.db`.
 
 3. Start the server (section 1), then pair a test code at `http://localhost:8000/docs`. No phone is needed:
-   1. Run `POST /api/auth/register` and copy the `access_token` it returns.
+   1. Run `POST /api/auth/register` and copy the `access_token` it returns. Remember the email and password.
    2. Click **Authorize** and paste it.
    3. Run `POST /api/persons` with any name, relationship and address. Note the `id`.
    4. Run `POST /api/persons/{person_id}/device` with that `id` and the code `GABAI-SAMPLE1`.
@@ -115,13 +117,15 @@ data stays on your laptop and won't show in the team's app. When the parts are c
 
 ## Put the code on the glasses
 
-The code is in `glasses/gabai_glasses`. It builds without errors for this board, and was tested on a laptop with pretend
-buttons, microphone and camera against the real server. It has **not run on a real board yet**.
+The code is in `glasses/gabai_glasses`. It was tested on a laptop with pretend
+buttons, microphone and camera against the real server. An earlier version
+built without errors for this board; one line changed since then. It has **not run on a real board yet**.
 
 1. In `glasses/gabai_glasses`, copy `config.example.h`, name the copy `config.h`, and fill in the Wi-Fi, the laptop's address and
    the glasses code. Git ignores `config.h`, so your password isn't uploaded.
 2. Upload it with one of these:
-   - **Arduino IDE:** in Boards Manager install **esp32 by Espressif Systems**, version 3.3.x (3.3.12 was used). Open `gabai_glasses.ino`, choose
+   - **Arduino IDE:** in **File > Preferences > Additional boards manager URLs** paste
+     `https://espressif.github.io/arduino-esp32/package_esp32_index.json`. In Boards Manager install **esp32 by Espressif Systems**, version 3.3.x (3.3.12 was used). Open `gabai_glasses.ino`, choose
      the board **XIAO_ESP32S3**, set **Tools > PSRAM > OPI PSRAM**, and press Upload.
    - **PlatformIO:** open the `glasses` folder and press Upload. The first time it downloads a few GB.
 3. Open the Serial Monitor at 115200. It should say "Connected to the server". If not, type `i`.
