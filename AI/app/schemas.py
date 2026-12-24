@@ -26,7 +26,7 @@ class ProfileUpdate(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=60)
     email: EmailStr | None = None
     phone: str | None = Field(None, max_length=20)
-    new_password: str | None = Field(None, min_length=8, max_length=128)
+    new_password: str | None = None      # checked by auth.check_new_password
     language: Language | None = None      # of the app, and of the AI's explanation of an alert
 
     _s = field_validator("name", "phone", mode="before")(_strip)
@@ -261,8 +261,15 @@ class DeviceAlertIn(_GpsFix):
     description: str | None = None
     severity: Literal["critical", "warning"] = "critical"
     location: str | None = Field(None, max_length=100)
-    image_url: str | None = None
+    image_url: str | None = None     # http(s) address of a picture kept somewhere else
     image_base64: str | None = None  # JPEG/PNG bytes, base64-encoded; saved under /uploads
+
+    @field_validator("image_url", mode="before")
+    @classmethod
+    def _only_web_addresses(cls, v):
+        """A bad address is left out, never a reason to refuse the call for help."""
+        ok = isinstance(v, str) and len(v) <= 500 and v.lower().startswith(("http://", "https://"))
+        return v if ok else None
 
 
 class LivePhotoOut(BaseModel):

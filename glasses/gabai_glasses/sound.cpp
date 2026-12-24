@@ -114,9 +114,14 @@ static void beepListening() { beep(1000, 80); speakerSilence(); }
 void beepWaiting() { beep(500, 30, 15); speakerSilence(); }
 void beepConnected() { beep(700, 100); pause(40); beep(1100, 120); speakerSilence(); }
 void beepProblem() { beep(600, 150); pause(60); beep(350, 250); speakerSilence(); }
+void beepRefused() {
+  for (int i = 0; i < 4; i++) { beep(500, 250); pause(100); }   // not lower: a tiny speaker would hardly play it
+  speakerSilence();
+}
 void beepCantSee() {
   for (int i = 0; i < 3; i++) { beep(900, 150); pause(100); }
   speakerSilence();
 }
 void beepEmergency() { beep(1500, 700); speakerSilence(); }
+void beepStopped() { beep(1400, 200); pause(100); beep(1000, 200); pause(100); beep(700, 400); speakerSilence(); }
 void beepAlertSent() { beep(700, 100); beep(1000, 100); beep(1400, 200); speakerSilence(); }

@@ -40,6 +40,7 @@ def update_profile(data: schemas.ProfileUpdate, user: User = Depends(get_current
     if data.new_password is not None:
         if user.auth_provider == "GOOGLE":
             raise HTTPException(status_code=400, detail="Google accounts sign in with Google, not a password")
+        auth.check_new_password(data.new_password)
         user.hashed_password = auth.hash_password(data.new_password)
     try:
         db.commit()
@@ -47,5 +48,4 @@ def update_profile(data: schemas.ProfileUpdate, user: User = Depends(get_current
         db.rollback()
         raise HTTPException(status_code=409, detail="That email is already used by another account")
     db.refresh(user)
-    # Tokens carry the email, so issue a fresh one in case it changed.
-    return {**_profile(user), "access_token": auth.create_access_token(user.email)}
+    return {**_profile(user), "access_token": auth.create_access_token(user)}

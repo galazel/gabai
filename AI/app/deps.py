@@ -34,8 +34,11 @@ def email_taken_message(existing: User) -> str:
 DEVICE_OFFLINE_AFTER = timedelta(minutes=5)
 
 
-def get_current_user(email: str = Depends(auth.get_current_user_email), db: Session = Depends(get_db)) -> User:
-    user = find_user_by_email(db, email)
+def get_current_user(payload: dict = Depends(auth.token_payload), db: Session = Depends(get_db)) -> User:
+    if "uid" in payload:
+        user = db.get(User, payload["uid"])
+    else:   # signed in before tokens had an id: replaced at the next check for alerts, and gone in 7 days
+        user = find_user_by_email(db, payload["sub"])
     if user is None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
     return user

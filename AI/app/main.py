@@ -1,15 +1,17 @@
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.staticfiles import StaticFiles
+import logging
+import os
+
+from fastapi import FastAPI, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
 
-from app import auth
+from app import auth, login_limit
 from app.database import engine, Base, get_db
 from app.deps import email_taken_message, find_user_by_email, normalize_email
 from app.models import User
-from app.routers import ai_conversations, alerts, conversations, devices, notifications, persons, trips, users
+from app.routers import ai_conversations, alerts, conversations, devices, notifications, persons, photos, trips, users
 
 # Create any missing tables (users, persons, user_persons, person_devices, planned_trips,
 # emergency_alerts, conversations, messages). Existing tables and data are left alone.
@@ -48,14 +50,15 @@ except Exception as exc:  # e.g. existing rows that differ only by case
     print(f"WARNING: could not add the case-insensitive email index: {exc}")
 
 app = FastAPI(title="GABAI API")
+app.add_middleware(login_limit.SmallSignInRequests)
 
 for r in (users.router, persons.router, trips.router, alerts.router, conversations.router, devices.router,
-          ai_conversations.router, notifications.router):
+          ai_conversations.router, notifications.router, photos.router):
     app.include_router(r)
 
-# Photos sent by the glasses with an alert are stored here and served at /uploads/...
-devices.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=devices.UPLOAD_DIR), name="uploads")
+if not os.getenv("DEVICE_API_KEY"):
+    logging.getLogger("uvicorn.error").warning(
+        "DEVICE_API_KEY is not set in AI/.env: anyone on the network who knows a glasses code can act as those glasses")
 
 # Request Schemas
 class RegisterRequest(BaseModel):
@@ -73,11 +76,17 @@ class GoogleAuthRequest(BaseModel):
     phone: str | None = None
 
 @app.post("/api/auth/register")
-def register(data: RegisterRequest, db: Session = Depends(get_db)):
+def register(data: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     email = normalize_email(data.email)
     existing = find_user_by_email(db, email)
     if existing:
         raise HTTPException(status_code=409, detail=email_taken_message(existing))
+    auth.check_new_password(data.password)
+    if not auth.is_plain_text(data.name + (data.phone or "")):
+        raise HTTPException(status_code=422, detail="That name can't be used")
+    address = request.client.host if request.client else ""
+    if not login_limit.may_register(address):
+        raise HTTPException(status_code=429, detail="Too many new accounts. Wait 15 minutes, then try again.")
 
     new_user = User(
         name=data.name.strip(),
@@ -94,16 +103,23 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in instead.")
     db.refresh(new_user)
 
-    token = auth.create_access_token(new_user.email)
+    token = auth.create_access_token(new_user)
     return {"access_token": token, "email": new_user.email, "name": new_user.name}
 
 @app.post("/api/auth/login")
-def login(data: LoginRequest, db: Session = Depends(get_db)):
-    user = find_user_by_email(db, data.email)
+def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    email = normalize_email(data.email)
+    address = request.client.host if request.client else ""
+    wait = login_limit.start(email, address)
+    if wait is not None:
+        raise HTTPException(status_code=429, detail="Too many wrong passwords. Wait 15 minutes, then try again.",
+                            headers={"Retry-After": str(int(wait) + 1)})
+    user = find_user_by_email(db, email)
     if not user or not user.hashed_password or not auth.verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    login_limit.succeeded(email, address)
 
-    token = auth.create_access_token(user.email)
+    token = auth.create_access_token(user)
     return {"access_token": token, "email": user.email, "name": user.name}
 
 @app.post("/api/auth/google")
@@ -122,7 +138,7 @@ def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
         user.phone = data.phone
         db.commit()
 
-    token = auth.create_access_token(user.email)
+    token = auth.create_access_token(user)
     return {"access_token": token, "email": user.email, "name": user.name}
 
 @app.get("/")

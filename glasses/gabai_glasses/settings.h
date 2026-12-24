@@ -36,4 +36,7 @@ const uint32_t STATUS_EVERY_MS = 60000;
 const uint32_t ANSWER_TIMEOUT_MS = 60000;
 const uint32_t LOOK_TIMEOUT_MS = 10000;
 const uint32_t ALERT_TIMEOUT_MS = 10000;
+const uint32_t WIFI_START_MS = 15000;         // after switching on: how long to wait before saying there is no server
+const uint32_t STOP_HOLD_MS = 3000;           // the talk button ends an emergency that the server refuses
+const uint32_t REFUSED_BEEP_EVERY_MS = 30000; // the server doesn't accept these glasses: remind this often
 const uint32_t BLIND_BEEP_EVERY_MS = 30000;   // walking mode can't see: remind this often

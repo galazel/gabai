@@ -8,6 +8,8 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import coil.Coil
+import coil.ImageLoader
 import com.example.myapplication.BuildConfig
 import com.example.myapplication.models.AlertDto
 import com.example.myapplication.models.AlertUpdate
@@ -28,6 +30,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Response
@@ -142,6 +146,11 @@ object RetrofitClient {
     /** Call once from MainActivity so requests can read the saved token. */
     fun init(context: Context) {
         appContext = context.applicationContext
+        // Emergency photos are private, so pictures are asked for with the token too. They get their
+        // own queue: many pictures must never hold up the check for new emergencies.
+        Coil.setImageLoader {
+            ImageLoader.Builder(appContext).okHttpClient { client.newBuilder().dispatcher(Dispatcher()).build() }.build()
+        }
     }
 
     /** Turns a server path like "/uploads/alerts/x.jpg" into a full URL. */
@@ -151,7 +160,14 @@ object RetrofitClient {
         else -> BASE_URL.trimEnd('/') + "/" + path.trimStart('/')
     }
 
+    private val server = BASE_URL.toHttpUrl()
+
     private val authInterceptor = Interceptor { chain ->
+        // A picture may be on another website: never show it our token.
+        val url = chain.request().url
+        if (url.scheme != server.scheme || url.host != server.host || url.port != server.port) {
+            return@Interceptor chain.proceed(chain.request())
+        }
         val token = if (::appContext.isInitialized) SessionManager.getToken(appContext) else null
         val request = chain.request().newBuilder().apply {
             if (token != null) header("Authorization", "Bearer $token")
@@ -169,12 +185,15 @@ object RetrofitClient {
         response
     }
 
-    val api: ApiService by lazy {
-        val client = OkHttpClient.Builder()
+    private val client by lazy {
+        OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .build()
+    }
+
+    val api: ApiService by lazy {
         Retrofit.Builder()
             .baseUrl(BASE_URL)
             .client(client)
