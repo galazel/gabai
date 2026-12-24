@@ -46,7 +46,13 @@ import com.example.myapplication.ui.tr
 data class RegisterRequest(val name: String, val email: String, val password: String, val phone: String? = null)
 data class LoginRequest(val email: String, val password: String)
 data class GoogleAuthRequest(val idToken: String, val phone: String? = null)
-data class AuthResponse(val access_token: String, val email: String, val name: String)
+data class AuthResponse(
+    val access_token: String,
+    val email: String,
+    val name: String,
+    /** This first Google sign-in ended the account's password and its other sign-ins. */
+    val password_removed: Boolean = false
+)
 
 interface ApiService {
     // ---- auth

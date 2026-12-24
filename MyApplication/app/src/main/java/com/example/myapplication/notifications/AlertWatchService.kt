@@ -50,10 +50,12 @@ class AlertWatchService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var wakeLock: PowerManager.WakeLock? = null
     private var watching = false
+    @Volatile private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         RetrofitClient.init(this)
         Language.init(this)
         createChannels(this)
@@ -81,6 +83,18 @@ class AlertWatchService : Service() {
     }
 
     private suspend fun watch() {
+        while (true) {
+            watchWhileSignedIn()
+            // Signing out in the app stops this service first. Still here means that the server ended the
+            // session, and from now on nobody would hear an emergency: say so.
+            delay(SIGN_OUT_MS)
+            if (SessionManager.isLoggedIn(this)) continue      // signed in again meanwhile: keep watching
+            showSignedOut(this)
+            if (stopSelfResult(lastStartId)) return            // false: started again just now
+        }
+    }
+
+    private suspend fun watchWhileSignedIn() {
         while (scope.isActive && SessionManager.isLoggedIn(this)) {
             wakeLock?.acquire(WAKE_LOCK_MS)
             try {
@@ -100,11 +114,6 @@ class AlertWatchService : Service() {
             }
             delay(CHECK_EVERY_MS)
         }
-        // Signing out in the app stops this service first. Still here means that the server ended the
-        // session, and from now on nobody would hear an emergency: say so.
-        delay(SIGN_OUT_MS)
-        if (!SessionManager.isLoggedIn(this)) showSignedOut(this)
-        stopSelf()
     }
 
     /** The alarm rings until its notification goes away, so remove it once any guardian handles the alert. */

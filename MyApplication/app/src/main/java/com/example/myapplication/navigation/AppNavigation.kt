@@ -19,12 +19,17 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -41,6 +46,7 @@ import com.example.myapplication.api_service.AuthResponse
 import com.example.myapplication.api_service.SessionManager
 import com.example.myapplication.notifications.AlertWatchService
 import com.example.myapplication.screens.*
+import com.example.myapplication.ui.components.AppDialog
 import com.example.myapplication.ui.tr
 
 /** Every route in the app, in one place. Routes with {id} are built with the helpers below. */
@@ -199,11 +205,25 @@ fun AppNavigation(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
         }
     }
 
+    var passwordRemoved by rememberSaveable { mutableStateOf(false) }
     val onAuthenticated: (NavBackStackEntry, AuthResponse, String) -> Unit = { entry, auth, next ->
         navController.from(entry) {
             SessionManager.saveSession(context, auth.access_token, auth.email, auth.name)
             resetTo(next)
+            passwordRemoved = auth.password_removed
         }
+    }
+
+    if (passwordRemoved) {
+        AppDialog(
+            title = tr("You now sign in with Google"),
+            description = tr("To protect your account, its old password no longer works. Other phones that use this account were signed out and don't get emergency alerts until you sign in on them again."),
+            icon = Icons.Default.Lock,
+            dismissText = null,
+            confirmText = tr("OK"),
+            onDismiss = { passwordRemoved = false },
+            onConfirm = { passwordRemoved = false }
+        )
     }
 
     Scaffold(

@@ -198,6 +198,8 @@ Never commit the `.env` files. They hold passwords and keys.
 
 - Passwords need at least 8 characters, with a letter and a number, and are stored scrambled.
 - After 5 wrong passwords for an account, that phone or computer must wait 15 minutes. Other phones can still sign in.
+- The first time an account made with a password signs in with Google, that password stops working and its other phones are signed out:
+  Google has confirmed who owns the email, and nobody had checked that before. **Sign in again on every phone that should ring in an emergency.**
 - Emergency photos open only for the signed-in guardians of that person.
 - The glasses must send the secret key. After changing `DEVICE_API_KEY`, restart the server and upload the new `DEVICE_KEY` to the
   glasses. Then test the emergency button.

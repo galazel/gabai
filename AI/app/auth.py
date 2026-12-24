@@ -57,7 +57,7 @@ def create_access_token(user) -> str:
     and can later belong to somebody else.
     """
     expire = datetime.now(timezone.utc) + TOKEN_LIFE
-    return jwt.encode({"sub": user.email, "uid": user.id, "exp": expire}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return jwt.encode({"sub": user.email, "uid": user.id, "ver": user.token_version, "exp": expire}, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 def token_payload(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
     try:
@@ -76,8 +76,11 @@ def renewed_token(user, payload: dict) -> str | None:
 
 def verify_google_token(token: str) -> dict:
     try:
-        return id_token.verify_oauth2_token(
+        info = id_token.verify_oauth2_token(
             token, google_requests.Request(), GOOGLE_WEB_CLIENT_ID
         )
     except ValueError:
         raise HTTPException(status_code=401, detail="Invalid Google ID token")
+    if info.get("email_verified") is not True:   # Google itself doesn't know whose email it is
+        raise HTTPException(status_code=401, detail="Confirm your email address with Google first")
+    return info

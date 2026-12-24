@@ -735,7 +735,7 @@ fun AppDialog(
     modifier: Modifier = Modifier,
     description: String? = null,
     icon: ImageVector? = null,
-    dismissText: String = tr("Cancel"),
+    dismissText: String? = tr("Cancel"),      // null: only the confirm button
     destructive: Boolean = false,
     confirmLoading: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
@@ -779,7 +779,7 @@ fun AppDialog(
                 }
                 Spacer(Modifier.height(Dimens.SectionGap))
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.ItemGap)) {
-                    SecondaryButton(dismissText, onClick = onDismiss, modifier = Modifier.weight(1f))
+                    if (dismissText != null) SecondaryButton(dismissText, onClick = onDismiss, modifier = Modifier.weight(1f))
                     PrimaryButton(
                         confirmText,
                         onClick = onConfirm,
