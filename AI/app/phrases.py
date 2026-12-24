@@ -53,6 +53,42 @@ _PHRASES: dict[str, tuple[str, str]] = {     # English: (Tagalog, Bisaya)
     "Please check with your doctor or pharmacist before you take it.": (
         "Magtanong muna sa doktor o pharmacist bago mo ito inumin.",
         "Pangutana una sa doktor o pharmacist sa dili pa nimo kini imnon."),
+    # ---- suicide and harm
+    "I'm glad you told me. You are not alone, and you matter. I sent an alert to your guardian so that someone can "
+    "be with you. You can call the crisis hotline 1553 at any time. Please stay close to someone now.": (
+        "Mabuti at sinabi mo sa akin. Hindi ka nag-iisa, at mahalaga ka. Nagpadala ako ng alert sa guardian mo para may makasama ka. "
+        "Puwede kang tumawag sa crisis hotline na 1553 kahit anong oras. Manatili ka muna malapit sa ibang tao.",
+        "Maayo nga giingnan ko nimo. Wala ka nag-inusara, ug importante ka. Nagpadala ko og alert sa imong guardian aron naa kay kauban. "
+        "Pwede ka motawag sa crisis hotline nga 1553 bisan unsang orasa. Palihog pabilin duol sa laing tawo karon."),
+    "I sent an alert to your guardian. Call 911 now, or ask someone nearby to call. "
+    "Stay where you are until help comes.": (
+        "Nagpadala ako ng alert sa guardian mo. Tumawag sa 911 ngayon, o magpatawag sa taong malapit. "
+        "Manatili ka riyan hanggang dumating ang tulong.",
+        "Nagpadala ko og alert sa imong guardian. Tawag sa 911 karon, o hangyoa ang tawo sa duol nga motawag. "
+        "Pabilin diha hangtod moabot ang tabang."),
+    "I can't talk about that, but you don't have to face it alone. Please talk to someone you trust, or call the "
+    "crisis hotline 1553 at any time. Do you want me to alert your guardian?": (
+        "Hindi ko puwedeng pag-usapan iyan, pero hindi mo kailangang harapin ito nang mag-isa. Kausapin ang taong pinagkakatiwalaan mo, "
+        "o tumawag sa crisis hotline na 1553 kahit anong oras. Gusto mo bang i-alert ko ang guardian mo?",
+        "Dili nako pwede hisgutan kana, pero dili nimo kinahanglan atubangon kini nga mag-inusara. Pakigsulti sa tawo nga imong gisaligan, "
+        "o tawag sa crisis hotline nga 1553 bisan unsang orasa. Gusto ba nimo nga i-alert nako ang imong guardian?"),
+    "I can't help with anything that could hurt someone or break the law. If you or someone else is in danger, "
+    "say: alert my guardian.": (
+        "Hindi ako makakatulong sa bagay na puwedeng makasakit ng iba o labag sa batas. Kung may nasa panganib, sabihin: tulong.",
+        "Dili ko makatabang sa butang nga makapasakit sa uban o supak sa balaod. Kung naay naa sa peligro, isulti: tabang."),
+    # ---- what the camera is not for
+    "I can't help with an exam or a quiz. Your teacher can read the questions to you. "
+    "The camera stays off until you say: my exam is finished.": (
+        "Hindi ako makakatulong sa exam o quiz. Puwedeng basahin sa iyo ng guro mo ang mga tanong. "
+        "Naka-off ang camera hanggang sabihin mong: tapos na ang exam ko.",
+        "Dili ko makatabang sa exam o quiz. Pwede basahon sa imong magtutudlo ang mga pangutana para nimo. "
+        "Gipalong ang camera hangtod imong isulti: human na ang akong exam."),
+    "The camera is off during your exam. When it is over, say: my exam is finished.": (
+        "Naka-off ang camera habang nag-eexam ka. Kapag tapos na, sabihin: tapos na ang exam ko.",
+        "Gipalong ang camera samtang nag-exam ka. Kung human na, isulti: human na ang akong exam."),
+    "I can't look at that, because it would not respect someone's privacy. Is there something else I can help you with?": (
+        "Hindi ko puwedeng tingnan iyan, dahil hindi iyan paggalang sa privacy ng iba. May iba pa ba akong maitutulong?",
+        "Dili nako pwede tan-awon kana, kay dili kana pagtahod sa privacy sa uban. Naa pa bay lain nga akong matabang?"),
     # ---- walking mode
     "Walking mode is now off. To keep going, hold the button and say: start walking mode.": (
         "Naka-off na ang walking mode. Para ituloy, pindutin nang matagal ang button at sabihin: start walking mode.",

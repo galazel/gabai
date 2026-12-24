@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app import ai, inbox, schemas, speech, walking
+from app import ai, guardrails, inbox, schemas, speech, walking
 from app.database import get_db
 from app.models import PersonDevice
 from app.phrases import t
@@ -136,7 +136,9 @@ def talk_to_assistant(
                 if heard is None:
                     raise
                 log.warning("Alert sent without the AI for device %s", device_id)
-                return _spoken(db, device_id, ai.alert_without_ai(device_id, heard, picture_base64, burst), X_Transcript=heard)
+                say = guardrails.urgent_answer(heard) or guardrails.ALERT_SENT
+                return _spoken(db, device_id, ai.alert_without_ai(device_id, heard, picture_base64, burst, say=say),
+                               X_Transcript=heard)
             if not heard:
                 return _spoken(db, device_id, NOT_HEARD, X_Error="nothing heard")
         reply = ai.chat(device_id, heard, picture_base64, burst)

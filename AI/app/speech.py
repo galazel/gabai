@@ -203,6 +203,7 @@ HELP_PHRASES = [
     "alert my guardian", "alert my mother", "alert my father", "alert mama", "alert papa", "alert mom", "alert dad",
     "alert my family", "alert my parents", "I fell", "I fell down", "I am hurt", "I'm hurt", "I am in danger", "I am bleeding",
     "I am lost", "help me I am lost", "I need help I am lost", "I cannot breathe", "there is a fire", "help me there is a fire", "help there is a fire", "someone is following me", "call an ambulance", "call the police",
+    "I want to die", "I want to kill myself", "I want to hurt myself",
     "tabang", "tabang tabang", "saklolo", "tulong", "tulungan mo ako",
 ]
 _WINDOWS_LISTENER = """
@@ -255,6 +256,6 @@ def hear_help_offline(audio: bytes) -> str | None:
         if grammar == "help" and float(confidence) >= HELP_CONFIDENCE:
             return words
         if grammar != "help" and float(confidence) >= SENTENCE_CONFIDENCE and (
-                guardrails.asks_for_alert(words) or guardrails.is_call_for_help(words)):
+                guardrails.asks_for_alert(words) or guardrails.is_call_for_help(words) or guardrails.urgent_answer(words)):
             return words
     return None
