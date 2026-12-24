@@ -2,15 +2,27 @@
 
 #include <esp_camera.h>
 
+#include "controls.h"
+
 static bool running = false;
 static bool isSmall = false;
 
-/** The first pictures are too dark while the camera adjusts to the light. */
-static void skip(int count) {
-  for (int i = 0; i < count; i++) {
+/**
+ * The first pictures are too dark while the camera adjusts to the light. False, and the camera off,
+ * if none comes: each try blocks for seconds, which could hold up an emergency.
+ */
+static bool skip(int count) {
+  for (int i = 0; i < count && !emergencyPending(); i++) {
     camera_fb_t *frame = esp_camera_fb_get();
-    if (frame != nullptr) esp_camera_fb_return(frame);
+    if (frame == nullptr) {
+      Serial.println("The camera gives no pictures");
+      esp_camera_deinit();
+      running = false;
+      return false;
+    }
+    esp_camera_fb_return(frame);
   }
+  return true;
 }
 
 bool cameraOn(bool small) {
@@ -20,7 +32,7 @@ bool cameraOn(bool small) {
       sensor_t *sensor = esp_camera_sensor_get();
       sensor->set_framesize(sensor, size);
       isSmall = small;
-      skip(2);
+      return skip(2);
     }
     return true;
   }
@@ -63,8 +75,7 @@ bool cameraOn(bool small) {
     sensor->set_vflip(sensor, 1);
     sensor->set_hmirror(sensor, 1);
   }
-  skip(3);
-  return true;
+  return skip(3);
 }
 
 void cameraOff() {

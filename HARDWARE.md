@@ -119,10 +119,11 @@ data stays on your laptop and won't show in the team's app. When the parts are c
 
 The code is in `glasses/gabai_glasses`. It was tested on a laptop with pretend
 buttons, microphone and camera against the real server. An earlier version
-built without errors for this board; one line changed since then. It has **not run on a real board yet**.
+built without errors for this board. The current version was only built and tested on the laptop. It has **not run on a real board yet**.
 
 1. In `glasses/gabai_glasses`, copy `config.example.h`, name the copy `config.h`, and fill in the Wi-Fi, the laptop's address and
-   the glasses code. Git ignores `config.h`, so your password isn't uploaded.
+   the glasses code. If the server's `AI/.env` has a `DEVICE_API_KEY` (the team's has), put the same value in `DEVICE_KEY`. Git ignores
+   `config.h`, so your password isn't uploaded.
 2. Upload it with one of these:
    - **Arduino IDE:** in **File > Preferences > Additional boards manager URLs** paste
      `https://espressif.github.io/arduino-esp32/package_esp32_index.json`. In Boards Manager install **esp32 by Espressif Systems**, version 3.3.x (3.3.12 was used). Open `gabai_glasses.ino`, choose
@@ -132,7 +133,7 @@ built without errors for this board; one line changed since then. It has **not r
 
 | File | What it has |
 |---|---|
-| `config.h` | Wi-Fi, server address, glasses code. `CAMERA_UPSIDE_DOWN` and `KEEP_CAMERA_ON` if the camera needs them |
+| `config.h` | Wi-Fi, server address, glasses code, secret key. `CAMERA_UPSIDE_DOWN` and `KEEP_CAMERA_ON` if the camera needs them |
 | `settings.h` | Pins and times |
 | `gabai_glasses.ino` | What happens for each button, in walking mode and in an emergency |
 | `controls.cpp` | Buttons, light, battery, GPS |
@@ -146,10 +147,15 @@ The wearer can't see a light, so the glasses beep:
 | One short beep | Speak now |
 | A soft tick every few seconds | Still thinking |
 | Two beeps going up | Connected to the server |
-| Two beeps going down | The server can't be reached |
+| Two beeps going down | The server can't be reached, or has a problem |
+| Four low beeps, every 30 seconds | The server refuses the glasses: wrong `DEVICE_KEY`, or not paired. **Emergencies can't reach anyone.** During an emergency the glasses keep trying |
 | Three beeps | Walking mode can't see: don't rely on it |
 | One long beep | Emergency noticed, sending the alert |
 | Three quick beeps going up | The alert was sent |
+| Three beeps going down | The emergency was stopped and **nobody was alerted** |
+
+If the server refuses an emergency, hold the talk button until you hear three beeps going down to stop it. In every other case it can't
+be stopped: the glasses keep trying until the alert is sent.
 
 ## 1. Start the server
 
@@ -188,6 +194,9 @@ The code in `glasses` already does all of this. Read this section to change it, 
 
 `CODE` is the code paired in the app. Give the ESP32 HTTP client a timeout of at least 60 seconds.
 
+If the server has a `DEVICE_API_KEY`, every request needs the header `X-Device-Key` with the same value. `401` means that the key is wrong,
+and `404` that the code isn't paired: tell the wearer, because an emergency can't get through either.
+
 | When | Request | Then |
 |---|---|---|
 | Talk button held, then released | `POST /api/ai_conversations/CODE/voice` | Play the WAV |
@@ -212,6 +221,7 @@ Always send a picture, as `image` or `frames`: that is how "What is this?" works
 ```
 POST /api/ai_conversations/GABAI-7F3K2/voice HTTP/1.1
 Host: 192.168.1.7:8000
+X-Device-Key: <DEVICE_API_KEY>
 Content-Type: multipart/form-data; boundary=gabai
 Content-Length: <whole body>
 

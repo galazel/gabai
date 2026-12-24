@@ -18,12 +18,13 @@ def new_notifications(
     after_message: int | None = Query(None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    new_token: str | None = Depends(auth.renewed_token),
+    payload: dict = Depends(auth.token_payload),
 ):
     """
     Polled by the app. The first call (nothing sent) only returns where to start from.
     An X-New-Token header replaces the app's token before the old one expires.
     """
+    new_token = auth.renewed_token(user, payload)
     if new_token:
         response.headers["X-New-Token"] = new_token
     ids = user_person_ids(db, user)

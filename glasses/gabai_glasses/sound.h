@@ -22,7 +22,9 @@ void speakerSilence();
 // One short beep, from startRecording(), means: speak now. These are the others, because the wearer can't see the light.
 void beepWaiting();        // a soft tick: still thinking
 void beepConnected();      // two going up: connected
-void beepProblem();        // two going down: the server can't be reached
+void beepProblem();        // two going down: the server can't be reached, or has a problem
+void beepRefused();        // four low: the server doesn't accept these glasses, so nobody can be alerted
 void beepCantSee();        // three: walking mode isn't watching
 void beepEmergency();      // one long: the emergency was noticed, sending it
+void beepStopped();        // three going down: the emergency was stopped, nobody was alerted
 void beepAlertSent();      // three going up: the guardian has it

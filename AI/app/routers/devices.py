@@ -8,7 +8,9 @@ also send it in the X-Device-Key header.
 import base64
 import binascii
 import json
+import logging
 import os
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,6 +26,8 @@ from app.deps import _aware, apply_trip_status, record_trip_point, track_trip
 router = APIRouter(prefix="/api/devices", tags=["devices (glasses)"])
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads"
+log = logging.getLogger("uvicorn.error")
+
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 NORMAL_VOLUME = 60
 MAX_FRAMES = 20       # per burst
@@ -37,8 +41,10 @@ def paired_device(
     db: Session = Depends(get_db),
 ) -> PersonDevice:
     expected = os.getenv("DEVICE_API_KEY")
-    if expected and x_device_key != expected:
-        raise HTTPException(status_code=401, detail="Invalid device key")
+    if expected and not secrets.compare_digest((x_device_key or "").encode(), expected.encode()):
+        log.warning("Refused the glasses %.20r: wrong or missing key (DEVICE_KEY in their config.h)", device_code)
+        raise HTTPException(status_code=401, detail="Wrong glasses key. DEVICE_KEY in config.h must be the same as "
+                                                    "DEVICE_API_KEY in AI/.env")
     device = db.query(PersonDevice).filter(PersonDevice.device_code == device_code.strip().upper()).first()
     if device is None:
         raise HTTPException(status_code=404, detail="These glasses are not paired yet")
@@ -98,9 +104,14 @@ def create_alert(db: Session, device: PersonDevice, title: str, description: str
             description = f"{description} {note}" if description else note
     if location is None:
         location = device.last_location if latitude is None else whereabouts.name_at(device, (latitude, longitude))
+    if image_base64:
+        try:
+            image_url = _save_image(image_base64)
+        except (HTTPException, OSError) as problem:   # damaged, too large, disk full: the alert matters more
+            log.warning("Alert from %s without its picture: %s", device.device_code, problem)
     alert = EmergencyAlert(
         person_id=device.person_id, severity=severity, title=title, description=description,
-        image_url=_save_image(image_base64) if image_base64 else image_url,
+        image_url=image_url,
         location_detected=location, latitude=latitude, longitude=longitude,
     )
     db.add(alert)
@@ -139,7 +150,7 @@ def raise_alert(data: schemas.DeviceAlertIn, device: PersonDevice = Depends(pair
     device.last_seen_at = now
     device.status = "online"
     db.commit()
-    if data.image_base64:
+    if data.image_base64 and alert.image_url:
         emergency.explain_later(alert.id)
     return {"alert_id": alert.id}
 

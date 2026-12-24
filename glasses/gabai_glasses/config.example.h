@@ -12,7 +12,8 @@
 // The code on the QR label, paired in the app.
 #define GLASSES_CODE "GABAI-SAMPLE1"
 
-// Only if DEVICE_API_KEY is set in AI/.env. Otherwise leave it empty.
+// The same as DEVICE_API_KEY in the server's AI/.env. Leave it empty if that isn't set.
+// If they differ, the server refuses everything, also emergencies: four low beeps.
 #define DEVICE_KEY ""
 
 // Set to true if the pictures come out upside down.

@@ -52,6 +52,7 @@ Use only the board for now, powered by USB. No battery yet.
    | `WIFI_NAME`, `WIFI_PASSWORD` | The 2.4 GHz Wi-Fi |
    | `SERVER_ADDRESS` | The laptop's address from step 1 |
    | `GLASSES_CODE` | `GABAI-SAMPLE1` |
+   | `DEVICE_KEY` | Leave it empty on your own laptop. The team's system needs it in step 10 |
 
    Never upload `config.h` to GitHub. It has your Wi-Fi password.
 3. Install the [Arduino IDE](https://www.arduino.cc/en/software). In **File > Preferences > Additional boards manager URLs**, paste:
@@ -91,7 +92,8 @@ Then type `s`. It must show `Speaker: 200`, even without a speaker. That means t
 | `Wi-Fi: NOT connected` | Check the name and password. It must be 2.4 GHz |
 | `PSRAM: 0 bytes free` | Set **OPI PSRAM** and upload again |
 | `Speaker: -1`, or `The server can't be reached` | Check `SERVER_ADDRESS`, the server and the firewall (step 1) |
-| `404 ... These glasses are not paired yet` | The code in `config.h` must be the same as the one you paired |
+| `404 ... These glasses are not paired yet`, and four low beeps | The code in `config.h` must be the same as the one you paired |
+| `401 ... Wrong glasses key`, and four low beeps | `DEVICE_KEY` in `config.h` must be the same as `DEVICE_API_KEY` in the server's `AI/.env`. If that isn't set, leave `DEVICE_KEY` empty. After changing `AI/.env`, restart the server |
 
 ## Step 3: Microphone and camera
 
@@ -215,12 +217,18 @@ It can be late or miss something. **Never test it near a road, stairs or a real 
 ## Step 10: Join the team's system
 
 1. On the team laptop, start the server and write down the laptop's address.
-2. In `config.h`, change the Wi-Fi, `SERVER_ADDRESS`, and `GLASSES_CODE` to the code on the QR label. Upload again.
+2. In `config.h`, change the Wi-Fi, `SERVER_ADDRESS`, and `GLASSES_CODE` to the code on the QR label. In `DEVICE_KEY`, put the glasses'
+   secret key: the value of `DEVICE_API_KEY` in `AI/.env` on the team laptop. Ask the team for it in person or in a private message, never
+   on GitHub. Upload again. If the key in `AI/.env` was changed, stop the server with Ctrl+C and start it again first.
 3. In the app, open the person's profile, tap **Pair smart glasses** (or **Change**, if glasses are already paired), and scan or
    type the code.
 
+**Four low beeps mean that the server refuses the glasses, so an emergency can't reach anyone.** Check the key and the pairing
+(step 2's table) before anyone wears them.
+
 **Check:**
 
+- [ ] You hear two beeps going up, and typing `s` shows `Speaker: 200`
 - [ ] The person shows as Online, with the battery level
 - [ ] A message sent from the app is announced, and read after you answer "yes"
 - [ ] "Tell Mama I am on my way" arrives in the app

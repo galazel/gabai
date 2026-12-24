@@ -172,14 +172,15 @@ Remember:
 
 - Use **2.4 GHz** Wi-Fi. The ESP32 can't see 5 GHz.
 - Turn on **OPI PSRAM** in the board settings, or the pictures and recording won't fit in memory.
-- The Wi-Fi name and password, server address and glasses code are in `glasses/gabai_glasses/config.h`. Don't commit that file.
+- The Wi-Fi name and password, server address, glasses code and secret key are in `glasses/gabai_glasses/config.h`. Don't commit that file.
 - There is no distance sensor. The AI estimates distance from the picture. Walking mode can be late or miss something, so the
   wearer always needs their cane.
 - The charging case only charges the glasses. It needs no code.
 
 ## Part 2: Server and app
 
-1. Put a working OpenRouter key in `AI/.env`.
+1. Put a working OpenRouter key in `AI/.env`, and a long random text as `DEVICE_API_KEY`: the glasses' secret key. Without it, anyone
+   on the Wi-Fi who knows a glasses code can act as those glasses.
 2. Connect the laptop, phone and glasses to the same 2.4 GHz Wi-Fi or hotspot, with internet.
 3. Start the server from the `AI` folder:
 
@@ -193,9 +194,20 @@ Remember:
 
 Never commit the `.env` files. They hold passwords and keys.
 
+### Security
+
+- Passwords need at least 8 characters, with a letter and a number, and are stored scrambled.
+- After 5 wrong passwords for an account, that phone or computer must wait 15 minutes. Other phones can still sign in.
+- Emergency photos open only for the signed-in guardians of that person.
+- The glasses must send the secret key. After changing `DEVICE_API_KEY`, restart the server and upload the new `DEVICE_KEY` to the
+  glasses. Then test the emergency button.
+- **Still to do before GABAI goes online:** use HTTPS. Now everything travels unprotected over the Wi-Fi, so use only a Wi-Fi you
+  trust. Behind a proxy, also start the server with `--proxy-headers`, or all phones share one wrong-password limit.
+
 ## Part 3: Put it together
 
-1. In `config.h`, change the Wi-Fi details, the server address to the team laptop's, and the glasses code. Upload again.
+1. In `config.h`, change the Wi-Fi details, the server address to the team laptop's, and the glasses code. Set `DEVICE_KEY` to the same
+   value as `DEVICE_API_KEY` in the team laptop's `AI/.env`. Upload again.
 2. In the app, open the person's profile, tap **Pair smart glasses** (or **Change**), and enter the glasses code.
 3. Check each of these:
    - [ ] The person shows as Online
@@ -215,6 +227,9 @@ Never commit the `.env` files. They hold passwords and keys.
 | No location in the app | The GPS module's wiring, and a view of the sky |
 | Searching an address finds only the city | Turn on Places API (New), see [Locations](#locations), or choose it on the map |
 | Glasses show offline | They must send their status every 60 seconds |
+| Four low beeps, or "Wrong glasses key" | The server refuses the glasses, so emergencies can't arrive. `DEVICE_KEY` in `config.h` must match `DEVICE_API_KEY` in `AI/.env`, and the code must be paired. Restart the server after changing `AI/.env` |
+| "Too many wrong passwords" | Wait 15 minutes, or sign in from another phone |
+| Emergency photos don't load in the app | Install the newest version of the app |
 | "These glasses are not paired yet" | Pair the code first. It must match the one in the firmware |
 | "GABAI stopped watching" on the phone | The sign-in ended, so alerts no longer ring. Tap the notification and sign in again |
 | The AI doesn't answer | The OpenRouter key and the internet connection |

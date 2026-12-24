@@ -8,6 +8,7 @@ import json
 import logging
 import threading
 import time
+from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -62,7 +63,8 @@ def _pictures(alert: EmergencyAlert) -> list[bytes]:
         urls = [urls[round(i * step)] for i in range(MAX_PICTURES)]
     if not urls and alert.image_url:
         urls = [alert.image_url]
-    files = [UPLOAD_DIR / url.removeprefix("/uploads/") for url in urls if url.startswith("/uploads/")]
+    # Only the name counts, so no address can lead out of the folder.
+    files = [UPLOAD_DIR / "alerts" / Path(url).name for url in urls if url.startswith("/uploads/alerts/")]
     return [f.read_bytes() for f in files if f.is_file()]
 
 
