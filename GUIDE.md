@@ -187,10 +187,16 @@ Remember:
 
 ## Part 2: Server and app
 
-1. Put a working OpenRouter key in `AI/.env`, and a long random text as `DEVICE_API_KEY`: the glasses' secret key. Without it, anyone
-   on the Wi-Fi who knows a glasses code can act as those glasses.
+1. Create the settings files `AI/.env` and `MyApplication/app/.env`. See [Settings files](#settings-files-env) below.
 2. Connect the laptop, phone and glasses to the same 2.4 GHz Wi-Fi or hotspot, with internet.
-3. Start the server from the `AI` folder:
+3. The first time, install what the server needs. Use Python 3.13, in the `AI` folder:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+   Then start the server from the same folder:
 
    ```powershell
    .venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -200,7 +206,73 @@ Remember:
 5. Install the app on an Android phone from Android Studio, and allow the permissions it asks for.
 6. Sign in, add the person, and pair the glasses by scanning or typing their code.
 
-Never commit the `.env` files. They hold passwords and keys.
+### Settings files (.env)
+
+The `.env` files hold passwords and keys, so they are not on GitHub. After cloning the repo, create both yourself. **Never commit them,
+and never send their values in a chat.** All values below are examples.
+
+**1. The server: `AI/.env`**
+
+```env
+DB_CONNECTION=postgresql://postgres:your-password@localhost:5432/gabai
+JWT_SECRET=a-long-random-text
+CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+OPEN_ROUTER_KEY=your-openrouter-key
+DEVICE_API_KEY=another-long-random-text
+```
+
+| Name | What it is for | Where to get it | Without it |
+|---|---|---|---|
+| `DB_CONNECTION` | The database | Install PostgreSQL and create an empty database called `gabai`. The server makes the tables. If the password has signs like `@` or `/`, write them in URL form (`@` is `%40`) | The server doesn't start |
+| `JWT_SECRET` | Protects sign-ins | Make it yourself, see below | Nobody can sign in |
+| `CLIENT_ID` | Sign in with Google | Google Cloud Console, **Credentials**, OAuth client ID of the type **Web application** | The server accepts Google sign-ins meant for other apps, which isn't safe |
+| `OPEN_ROUTER_KEY` | The AI, listening and speaking | https://openrouter.ai/keys. The account needs credit | The glasses can't answer. The emergency button still works |
+| `DEVICE_API_KEY` | The glasses' secret key | Make it yourself, see below. Put the same value in `DEVICE_KEY` in the glasses' `config.h` | Anyone on the Wi-Fi who knows a glasses code can act as those glasses |
+
+Make a random text for `JWT_SECRET`, and run it again for a different `DEVICE_API_KEY`:
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Restart the server after changing this file. Changing `JWT_SECRET` signs everyone out.
+
+**2. The phone app: `MyApplication/app/.env`**
+
+```env
+BASE_URL=http://192.168.1.20:8000/
+CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+GOOGLE_MAP=your-google-maps-key
+```
+
+| Name | What it is for | Where to get it |
+|---|---|---|
+| `BASE_URL` | The server's address, with `/` at the end | Run `ipconfig` on the laptop that runs the server. It can change on another Wi-Fi |
+| `CLIENT_ID` | Sign in with Google | The same **Web application** ID as in `AI/.env`. The Google project also needs an OAuth client of the type **Android**, with the package `com.example.myapplication` and the SHA-1 of the computer that builds the app |
+| `GOOGLE_MAP` | The map | Google Cloud Console, an API key with **Maps SDK for Android** turned on. Without it the app works, but shows no map |
+
+Rebuild the app after changing this file.
+
+**3. The glasses: `config.h`**
+
+The glasses have no `.env`. Copy `glasses/gabai_glasses/config.example.h`, name the copy `config.h`, and fill it in. It isn't on GitHub either.
+
+**Optional settings for `AI/.env`.** Leave them out unless you want to change something:
+
+| Name | Normal value | What it changes |
+|---|---|---|
+| `AI_MODEL` | `openai/gpt-6.2-sol` | The AI that answers. It must support tools and pictures |
+| `WALK_MODEL` | Same as `AI_MODEL` | The AI for walking mode |
+| `STT_MODEL` | `openai/gpt-4o-mini-transcribe` | Turns speech into text |
+| `TTS_MODEL`, `TTS_VOICE` | `google/gemini-3.8-flash-lite-tts`, `Kore` | The voice |
+| `MAX_QUESTIONS_PER_MINUTE`, `MAX_QUESTIONS_PER_DAY` | 12, 400 | Limits for each pair of glasses |
+| `WALK_LOOK_SECONDS` | 3 | Seconds between pictures in walking mode |
+| `IDLE_AFTER_SECONDS` | 120 | Quiet time before the AI starts a new conversation |
+| `HELP_SECONDS` | 12 | How long a call for help waits for the AI before the alert goes out without it |
+| `ARRIVAL_RADIUS_M` | 40 | Metres from the destination that count as arrived |
+| `LOCAL_TIMEZONE` | `Asia/Manila` | The time the glasses tell |
+| `GEOCODER_URL`, `WALKING_ROUTER_URL` | OpenStreetMap | Finding places and walking routes |
+| `OPENROUTER_SITE_URL`, `OPENROUTER_APP_NAME` | `http://localhost`, `Gabai` | The name shown in your OpenRouter account |
 
 ### Security
 
