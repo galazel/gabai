@@ -23,6 +23,9 @@ class User(Base):
     hashed_password = Column(String, nullable=True)  # Null if signed up via Google
     auth_provider = Column(String, default="LOCAL")  # "LOCAL" or "GOOGLE"
     language = Column(String(3), nullable=False, default="en", server_default="en")   # of the app: en | fil | ceb
+    # Raising it ends every older sign-in. New accounts start at 1; those from before this column have 0, like
+    # the tokens without a version, so such a token never opens a newer account that has the same email.
+    token_version = Column(Integer, nullable=False, default=1, server_default="0")
 
     persons = relationship("Person", secondary="user_persons", back_populates="guardians")
 

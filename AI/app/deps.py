@@ -41,6 +41,8 @@ def get_current_user(payload: dict = Depends(auth.token_payload), db: Session = 
         user = find_user_by_email(db, payload["sub"])
     if user is None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
+    if payload.get("ver", 0) != user.token_version:
+        raise HTTPException(status_code=401, detail="Sign in again")
     return user
 
 

@@ -18,7 +18,8 @@ from app.routers import ai_conversations, alerts, conversations, devices, notifi
 Base.metadata.create_all(bind=engine)
 # Columns added after the first release: add them to existing databases.
 _NEW_COLUMNS = {
-    "users": {"phone": "VARCHAR", "language": "VARCHAR(3) DEFAULT 'en' NOT NULL"},
+    "users": {"phone": "VARCHAR", "language": "VARCHAR(3) DEFAULT 'en' NOT NULL",
+              "token_version": "INTEGER DEFAULT 0 NOT NULL"},
     "persons": {"home_latitude": "FLOAT", "home_longitude": "FLOAT", "language": "VARCHAR(3) DEFAULT 'en' NOT NULL"},
     "person_devices": {"latitude": "FLOAT", "longitude": "FLOAT",
                        "location_updated_at": "TIMESTAMP WITH TIME ZONE", "volume": "INTEGER",
@@ -97,13 +98,12 @@ def register(data: RegisterRequest, request: Request, db: Session = Depends(get_
     )
     db.add(new_user)
     try:
+        db.flush()
+        token = auth.create_access_token(new_user)   # before the commit, as in update_profile
         db.commit()
     except IntegrityError:  # the same email signed up a moment ago
         db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in instead.")
-    db.refresh(new_user)
-
-    token = auth.create_access_token(new_user)
     return {"access_token": token, "email": new_user.email, "name": new_user.name}
 
 @app.post("/api/auth/login")
@@ -115,12 +115,29 @@ def login(data: LoginRequest, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=429, detail="Too many wrong passwords. Wait 15 minutes, then try again.",
                             headers={"Retry-After": str(int(wait) + 1)})
     user = find_user_by_email(db, email)
+    if user and user.auth_provider == "GOOGLE":
+        raise HTTPException(status_code=401, detail="This account signs in with Google. Tap Continue with Google.")
     if not user or not user.hashed_password or not auth.verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     login_limit.succeeded(email, address)
 
     token = auth.create_access_token(user)
     return {"access_token": token, "email": user.email, "name": user.name}
+
+def _give_to_google_owner(user: User, email: str) -> bool:
+    """
+    The first Google sign-in to an account made with a password. Nobody checked that whoever chose
+    that password owns the email; Google did. So the password and every earlier sign-in end here.
+    """
+    if user.auth_provider == "GOOGLE":   # a second tap was faster
+        return False
+    if normalize_email(user.email) != email:   # its email was changed a moment ago
+        raise HTTPException(status_code=409, detail="Please try again")
+    user.auth_provider = "GOOGLE"
+    user.hashed_password = None
+    user.token_version += 1
+    return True
+
 
 @app.post("/api/auth/google")
 def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
@@ -129,6 +146,11 @@ def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
     name = google_info.get("name", "Google User")
 
     user = find_user_by_email(db, email)
+    password_removed = False
+    if user and user.auth_provider != "GOOGLE":
+        db.refresh(user, with_for_update=True)
+        password_removed = _give_to_google_owner(user, email)
+        db.commit()
     if not user:
         user = User(name=name, email=email, phone=data.phone, auth_provider="GOOGLE")
         db.add(user)
@@ -139,7 +161,7 @@ def google_login(data: GoogleAuthRequest, db: Session = Depends(get_db)):
         db.commit()
 
     token = auth.create_access_token(user)
-    return {"access_token": token, "email": user.email, "name": user.name}
+    return {"access_token": token, "email": user.email, "name": user.name, "password_removed": password_removed}
 
 @app.get("/")
 def sample():
