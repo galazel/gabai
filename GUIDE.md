@@ -61,11 +61,19 @@ The server checks every answer before the glasses say it (`AI/app/guardrails.py`
 - It never says that a message or alert was sent if it wasn't.
 - Advice about a dose of medicine always comes with "check with your doctor or pharmacist".
 - The guardian's messages are read word for word.
+- **No cheating.** It doesn't read or answer an exam or quiz, or a classmate's paper. The camera stays off until the wearer says "my exam is
+  finished", or for 2 hours. Homework and studying are fine.
+  Walking mode still warns about dangers during an exam, and says nothing else.
+- **Privacy of others.** It doesn't look at people who are undressed, help to spy on someone, or read someone else's phone or passwords.
+- **No harm.** It doesn't explain how to kill or hurt someone, make weapons or drugs, or steal.
+- **Suicide is never discussed.** If the wearer says they want to die or hurt themselves, the glasses answer kindly, give the crisis hotline
+  1553 and send an emergency alert to the guardian at once.
+- For these requests the server doesn't show the picture to the AI. An emergency alert always keeps its pictures, also during an exam.
 - At most 12 questions a minute and 400 a day, 3 messages per question and 1 alert per question. Calls for help are never limited.
   Change the first two with `MAX_QUESTIONS_PER_MINUTE` and `MAX_QUESTIONS_PER_DAY` in `AI/.env`.
 
 The AI can still be wrong. After changing the AI model or its instructions, run this in the `AI` folder. It asks the real AI
-about 24 questions and shows which answers are wrong. It needs a working OpenRouter key and uses a little credit:
+about 30 questions and shows which answers are wrong. It needs a working OpenRouter key and uses a little credit:
 
 ```powershell
 .venv\Scripts\python check_ai.py

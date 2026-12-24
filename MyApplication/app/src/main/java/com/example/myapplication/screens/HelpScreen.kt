@@ -34,6 +34,10 @@ private val faqs get() = listOf(
         tr("When they say “start walking mode”, the glasses look ahead every few seconds and warn about holes, steps, vehicles and poles. It turns itself off after 15 minutes."),
     tr("Can the glasses be wrong?") to
         tr("Yes. The AI can miss things or make mistakes. The glasses never say that a road is safe to cross. They help, but don't replace a cane or a companion."),
+    tr("Can they use the glasses to cheat in an exam?") to
+        tr("No. During an exam the camera is off and the AI doesn't answer questions about it. It works again when they say “my exam is finished”, or after 2 hours. Homework is fine."),
+    tr("What does the AI refuse?") to
+        tr("Looking at people who are undressed, spying on someone, reading other people's phones or passwords, and explaining how to hurt someone. If they say they want to hurt themselves, you get an emergency alert and they hear the crisis hotline 1553."),
     tr("How do messages reach the glasses?") to
         tr("The glasses say they have a message from you and ask whether to read it. The wearer can answer by voice, and you get a notification."),
     tr("Why am I not getting notifications?") to

@@ -33,6 +33,9 @@ MAX_REMINDERS = 50
 NO_PICTURE = ("No camera picture came with this question, so you cannot see anything. Ask the user to "
               "press the button and ask again. Do not guess.")
 
+CAMERA_OFF = ("The camera is off, because it can't be used during an exam or for this. Tell the user that you can't look "
+              "now. Do not guess what is there.")
+
 
 @dataclass
 class Glasses:
@@ -44,6 +47,7 @@ class Glasses:
     done: set[str] = field(default_factory=set)                 # tools that really did something for this question
     messages_sent: list[str] = field(default_factory=list)
     sending: threading.Lock = field(default_factory=threading.Lock)   # tools asked for together run at the same time
+    camera_off: bool = False      # the AI may not look: during an exam, for example. An emergency alert still has the picture.
 
 
 Runtime = ToolRuntime[Glasses]
@@ -54,6 +58,8 @@ def _device(db, runtime: Runtime) -> PersonDevice:
 
 
 def _look(runtime: Runtime, how: str) -> str:
+    if runtime.context.camera_off:
+        return CAMERA_OFF
     if not runtime.context.image_base64:
         return NO_PICTURE
     return f"The camera picture is attached to the user's message. Look at it now. {how}"
