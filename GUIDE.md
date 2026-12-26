@@ -1,7 +1,6 @@
 # GABAI: overall guide
 
-Start here. This explains the whole system and who does what. To build the glasses, follow
-[BUILD_GLASSES.md](BUILD_GLASSES.md) step by step. The parts list, wiring and exact server requests are in
+This explains the whole system and who does what. **Building the glasses?** Everything for the hardware is in one file:
 [HARDWARE.md](HARDWARE.md).
 
 ## What it is
@@ -115,7 +114,7 @@ doesn't call them: it only sends the voice and pictures, and plays the answer.
 What these need from the glasses:
 
 - **Seeing:** a picture sent with every question. The tools can't turn the camera on.
-- **Walking mode:** a picture every few seconds while it is on. See [HARDWARE.md](HARDWARE.md#3-what-the-firmware-must-do).
+- **Walking mode:** a picture every few seconds while it is on. See [HARDWARE.md](HARDWARE.md#what-the-firmware-must-do).
 - **Location:** the GPS position. "How do I get home?" and the weather use the home pinned in the app.
 - **Battery:** the level sent with the status every 60 seconds.
 - **Volume:** play sound at the volume the server sends back.
@@ -162,19 +161,11 @@ English, Tagalog or Bisaya, chosen separately for the glasses and for the app:
 
 ## Part 1: Hardware (glasses)
 
-**Follow [BUILD_GLASSES.md](BUILD_GLASSES.md).** It has every step in order, with a check after each. In short:
+**Follow [HARDWARE.md](HARDWARE.md).** It has the [parts](HARDWARE.md#4-hardware-list), the [wiring](HARDWARE.md#5-wiring), and
+[every step in order](HARDWARE.md#6-build-it-step-by-step) with a check after each. The hardware person can build and test on their own laptop, without the team's
+laptop or a phone, until step 10.
 
-The firmware is in the `glasses` folder. An earlier version built for the XIAO ESP32-S3, and it was tested on a laptop against the server and
-the app. It has **not run on a real board yet**, so test one part at a time.
-
-1. Follow [Set it up on your own laptop](HARDWARE.md#set-it-up-on-your-own-laptop). You can then build and test without
-   the team's laptop or a phone.
-2. Get the parts in the [hardware list](HARDWARE.md#hardware-list).
-3. Check the [wiring](HARDWARE.md#wiring) against the XIAO pinout before soldering. It is a suggestion that has not been
-   tried on a real board. Check the battery's + and - before plugging it in.
-4. Put the [firmware](HARDWARE.md#put-the-code-on-the-glasses) on the board.
-5. Test [one part at a time](HARDWARE.md#4-build-one-part-at-a-time): Wi-Fi, speaker, microphone, camera, emergency button,
-   everything together, then battery level and GPS.
+The firmware is in the `glasses` folder. It was tested on a laptop against the server and the app, but has **not run on a real board yet**.
 
 Remember:
 
